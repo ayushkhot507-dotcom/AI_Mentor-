@@ -10,16 +10,17 @@ class GeminiProvider(Provider):
     name = "gemini"
     endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
-    def generate(self, prompt: str, task: str) -> dict:
+    def generate(self, prompt: str, task: str, timeout: float) -> dict:
         if not settings.gemini_api_key:
             raise ProviderError("GEMINI_API_KEY is not configured", retryable=False)
         url = self.endpoint.format(model=settings.gemini_model)
         try:
+            # Key in a header, not the URL: httpx error messages quote the URL.
             response = httpx.post(
                 url,
-                params={"key": settings.gemini_api_key},
+                headers={"x-goog-api-key": settings.gemini_api_key},
                 json={"contents": [{"parts": [{"text": prompt}]}]},
-                timeout=settings.timeout_seconds,
+                timeout=timeout,
             )
             response.raise_for_status()
             text = response.json()["candidates"][0]["content"]["parts"][0]["text"]

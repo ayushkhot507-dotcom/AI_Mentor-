@@ -153,7 +153,7 @@ describe("aiLimit rolling 60-minute quota middleware (NFR-07, AI-11..AI-13)", ()
       .post("/api/v1/quiz/generate")
       .set("Authorization", bearer(learnerA));
 
-    expect(response.status).toBe(501);
+    expect(response.status).not.toBe(429);
     expect(await countQuotaEvents(learnerA)).toBe(30);
   });
 
@@ -222,7 +222,7 @@ describe("aiLimit rolling 60-minute quota middleware (NFR-07, AI-11..AI-13)", ()
     const allowedB = await request(mainApp)
       .get(`/api/v1/path/${samplePathId}/items/${sampleItemId}/outline`)
       .set("Authorization", bearer(learnerB));
-    expect(allowedB.status).toBe(501);
+    expect(allowedB.status).not.toBe(429);
     expect(await countQuotaEvents(learnerB)).toBe(1);
     expect(await countQuotaEvents(learnerA)).toBe(30);
   });
@@ -235,7 +235,7 @@ describe("aiLimit rolling 60-minute quota middleware (NFR-07, AI-11..AI-13)", ()
       .get(`/api/v1/path/${samplePathId}/lessons/${sampleLessonId}/check`)
       .set("Authorization", bearer(learnerA));
 
-    expect(response.status).toBe(501);
+    expect(response.status).not.toBe(429);
     expect(await countQuotaEvents(learnerA)).toBe(60);
 
     const nextBlocked = await request(mainApp)

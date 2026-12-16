@@ -1,0 +1,76 @@
+TASK BRIEF - AYUSH - ROLE SEED DATA AND SYLLABUS MAP
+====================================================
+Branch    : ayush/seed-data-check
+SRS       : FR-A07 and DT-03 (syllabus head start, test case TC-08), SRS sections 7.2 and 7.3
+Reviewer  : Sanjay (main database); Subhranshu supervises
+You take over the role seed data from Ragavi.
+
+  Thu 17  Get the project running (00-READ-FIRST.txt). Run "npm run seed". Read SRS
+          sections 7.2 (role seed file format) and 7.3 (college syllabus subject mapping).
+  Fri 18  PART 1: audit the data (below)
+  Sat 19  PART 2: gather real college subjects; start the PR
+
+WHAT EXISTS
+  db/seeds/roles/*.json ........ 7 roles, each a list of skills (skill_key, target_level 0-3,
+                                 importance 1-3, stage 1-4, prerequisites)
+  db/seeds/foundation_skills.json  6 skills for learners who chose "Not sure yet"
+  db/seeds/syllabus_mapping.json   5 college subjects -> skill_key with a starting level
+  apps/api/src/db/seed.ts ......... loadRoleSeeds() / validateSeed(): the checks every role
+                                    file must pass; tests in apps/api/src/tests/seed.test.ts
+
+PROBLEMS FOUND ON 16 DEC (start here)
+  1. syllabus_mapping.json maps "Software Engineering" to skill_key "software_development"
+     (copied from the SRS 7.3 table),
+     but no role has that skill. A learner who ticks it gets nothing.
+  2. Nothing in the code checks syllabus_mapping.json at all.
+  3. Only 5 subjects. A B.Tech CSE syllabus has 20+ (Data Structures, DBMS, OS, Computer
+     Networks, Web Technologies, Machine Learning, Cryptography, Statistics, ...).
+  4. data-analyst.json has 7 skills; every other role has 8. Find out if that is on purpose
+     (ask Shreya); if not, propose the missing skill with a reason.
+
+PART 1 - AUDIT (you, Friday): for every role write down any skill whose target level,
+  importance or prerequisites look wrong to you, with one line why. Post it on the board.
+  Do not change role files without Sanjay's OK.
+
+PART 2 - SATURDAY: collect the subject lists of 2 or 3 real Indian college CSE/IT syllabi
+  (the university's published syllabus PDF; write the source link in the PR). For each
+  subject pick the closest existing skill_key from the role files and a starting level
+  (always 1 = Beginner head start; the quiz still verifies it).
+
+>>>>> PASTE EVERYTHING BELOW INTO YOUR AI TOOL
+You are helping me with one task in the AI Mentor monorepo (apps/api is Express +
+TypeScript, tests with vitest). Read this whole message before you change anything.
+
+RULES
+1. Write the failing test first. Run it and show me it fails. Then change the data.
+2. Change only: db/seeds/syllabus_mapping.json, apps/api/src/db/seed.ts (only to add one
+   exported function), apps/api/src/tests/seed.test.ts.
+3. Do not change any file in db/seeds/roles/. Do not add a package. No database changes.
+
+GOAL
+1. In apps/api/src/db/seed.ts add and export
+     validateSyllabusMapping(entries: unknown, roles: RoleSeedFile[]): void
+   It throws an Error with a clear message when:
+     - entries is not an array, or an entry is missing collegeSubject (non-empty string),
+       skillKey (string) or startingLevel;
+     - startingLevel is not exactly 1 (the head start is always Beginner, SRS 7.3);
+     - skillKey is not a skill_key of at least one role from loadRoleSeeds();
+     - the same collegeSubject appears twice (compare trimmed, case-insensitive).
+2. In apps/api/src/tests/seed.test.ts add tests:
+     - the real db/seeds/syllabus_mapping.json passes validateSyllabusMapping with the real
+       roles from loadRoleSeeds()   <- this FAILS today because of "software_development"
+     - one failing case for each rule above, with a small inline example.
+3. Fix db/seeds/syllabus_mapping.json: change "Software Engineering" to an existing
+   skill_key (I will tell you which), and add these subjects I collected:
+   <PASTE YOUR SUBJECT -> skill_key LIST HERE>
+   Keep the existing format exactly: { "collegeSubject": ..., "skillKey": ..., "startingLevel": 1 }
+
+DONE WHEN (show me the output)
+  npm run lint
+  npm test --workspace @ai-mentor/api
+  git diff main
+<<<<< END
+
+You check: open syllabus_mapping.json and read every line; each skillKey must exist in a
+role file (the test proves it, but read it anyway). PR title: "FR-A07: syllabus map checked
+and extended". Put your syllabus source links in the PR text.

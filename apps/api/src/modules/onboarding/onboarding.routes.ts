@@ -1,4 +1,4 @@
-﻿import { Router } from "express";
+import { Router } from "express";
 import { requireAuth } from "../../middleware/auth";
 import { idempotent } from "../../middleware/idempotency";
 import { validateBody } from "../../middleware/validate";
@@ -34,4 +34,3 @@ onboardingRouter.put(
     body: { success: true, data: await updateForm(req.claims!.sub, res.locals.body) },
   })),
 );
-

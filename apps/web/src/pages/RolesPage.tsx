@@ -1,9 +1,11 @@
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { apiFetch, ApiClientError } from "../api/client";
+import { apiFetch } from "../api/client";
 import { AsyncState } from "../components/AsyncState";
-import { ArrowRight, Route, Spark } from "../components/Icons";
+import { ArrowRight, Compass, Route, Spark } from "../components/Icons";
+import { friendlyError } from "../lib/friendlyError";
 
 interface Suggestion {
   roleId: string;
@@ -12,17 +14,25 @@ interface Suggestion {
   bestFit: boolean;
 }
 
+/** Same token the onboarding form uses for "no role yet" (FR-A05, FR-B14). */
+const NOT_SURE = "not_sure";
+
 export function RolesPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [errorText, setErrorText] = useState("");
   const { data, isPending, error, refetch } = useQuery({
     queryKey: ["role-suggestions"],
-    queryFn: () => apiFetch<{ suggestions: Suggestion[] }>("/roles/suggest"),
+    queryFn: () =>
+      apiFetch<{ suggestions: Suggestion[] }>("/roles/suggest", {
+        method: "POST",
+      }),
   });
 
   const choose = useMutation({
     mutationFn: async (roleId: string) => {
+      setErrorText("");
+      // TODO(Omkar): confirm the "not sure" body once the select endpoint is merged.
       await apiFetch("/roles/select", { method: "POST", body: JSON.stringify({ roleId }) });
       return apiFetch<{ pathId: string }>("/path/generate", { method: "POST", body: "{}" });
     },
@@ -30,8 +40,10 @@ export function RolesPage() {
       void queryClient.invalidateQueries();
       navigate(`/path/${result.pathId}`);
     },
-    onError: (cause) => setErrorText(cause instanceof ApiClientError ? cause.message : "We couldn't build that path. Try again."),
+    onError: (cause) => setErrorText(friendlyError(cause, "We couldn't build that path. Try again.")),
   });
+
+  const busyRole = choose.isPending ? choose.variables : null;
 
   return (
     <div className="page">
@@ -65,10 +77,20 @@ export function RolesPage() {
               <div className="fit-meter" aria-hidden="true"><i style={{ width: `${role.fitPercent}%` }} /></div>
               <button type="button" className="button button--small" disabled={choose.isPending}
                 onClick={() => choose.mutate(role.roleId)}>
-                {choose.isPending ? "Building…" : <>Choose this path <ArrowRight size={15} /></>}
+                {busyRole === role.roleId ? "Building…" : <>Choose this path <ArrowRight size={15} /></>}
               </button>
             </article>
           ))}
+
+          <article className="role-card" key={NOT_SURE}>
+            <span className="role-card__icon"><Compass size={22} /></span>
+            <h2>Not sure yet</h2>
+            <p>No problem. You'll start with the six Foundation skills and can pick a role any time.</p>
+            <button type="button" className="button button--small button--quiet" disabled={choose.isPending}
+              onClick={() => choose.mutate(NOT_SURE)}>
+              {busyRole === NOT_SURE ? "Building…" : <>Start with the basics <ArrowRight size={15} /></>}
+            </button>
+          </article>
         </div>
       </AsyncState>
     </div>

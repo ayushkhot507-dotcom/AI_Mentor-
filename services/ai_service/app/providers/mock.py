@@ -9,7 +9,7 @@ class MockProvider(Provider):
 
     name = "mock"
 
-    def generate(self, prompt: str, task: str) -> dict:
+    def generate(self, prompt: str, task: str, timeout: float = 0) -> dict:
         questions = [
             {
                 "prompt": f"Question {i + 1} about {task}",

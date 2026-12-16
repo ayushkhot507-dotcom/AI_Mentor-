@@ -63,24 +63,64 @@ async function saveSkillClaims(
   );
 }
 
-/** Remember the chosen role as the learner's path, unless they already started it. */
-async function saveTargetRole(client: PoolClient, userId: string, roleName: string | null): Promise<void> {
+
+/** Save the selected role while preserving learning-path history. */
+async function saveTargetRole(
+  client: PoolClient,
+  userId: string,
+  roleName: string | null,
+): Promise<void> {
+  await client.query(
+    "UPDATE student_profile SET target_role = $2 WHERE user_id = $1",
+    [userId, roleName ?? NOT_SURE],
+  );
+
   if (roleName === null) return;
-  const role = await client.query<{ role_id: string }>("SELECT role_id FROM roles WHERE role_name = $1", [roleName]);
+
+  const role = await client.query<{ role_id: string }>(
+    "SELECT role_id FROM roles WHERE role_name = $1",
+    [roleName],
+  );
+
   if (role.rows.length === 0) {
-    throw badRequest("Roles are not loaded in the database. Run the database seed first.", [{ field: "targetRole" }]);
+    throw badRequest("Roles are not loaded in the database. Run the database seed first.", [
+      { field: "targetRole" },
+    ]);
   }
+
   const roleId = role.rows[0].role_id;
-  const path = await client.query<{ path_id: string; progress: number }>(
-    "SELECT path_id, progress FROM learning_path WHERE student_id = $1 ORDER BY created_at DESC LIMIT 1",
+
+  const path = await client.query<{
+    path_id: string;
+    role_id: string;
+    progress: number;
+  }>(
+    `SELECT path_id, role_id, progress
+     FROM learning_path
+     WHERE student_id = $1
+     ORDER BY created_at DESC
+     LIMIT 1`,
     [userId],
   );
+
   if (path.rows.length === 0) {
-    await client.query("INSERT INTO learning_path (student_id, role_id) VALUES ($1, $2)", [userId, roleId]);
-  } else if (path.rows[0].progress === 0) {
-    await client.query("UPDATE learning_path SET role_id = $1 WHERE path_id = $2", [roleId, path.rows[0].path_id]);
+    await client.query(
+      "INSERT INTO learning_path (student_id, role_id) VALUES ($1, $2)",
+      [userId, roleId],
+    );
+  } else if (path.rows[0].role_id !== roleId && path.rows[0].progress === 0) {
+    await client.query(
+      "UPDATE learning_path SET role_id = $1 WHERE path_id = $2",
+      [roleId, path.rows[0].path_id],
+    );
+  } else if (path.rows[0].role_id !== roleId) {
+    await client.query(
+      "INSERT INTO learning_path (student_id, role_id) VALUES ($1, $2)",
+      [userId, roleId],
+    );
   }
 }
+
 
 const alreadyExists = () =>
   new ApiError(409, "PROFILE_EXISTS", "Profile already saved. Use PUT to change it");
@@ -109,6 +149,7 @@ export async function createForm(userId: string, input: OnboardingInput) {
 
 interface ProfileRow {
   profile_id: string;
+  target_role: string;
   qualification: string;
   study_year: number;
   languages: string[];
@@ -118,7 +159,7 @@ interface ProfileRow {
 
 async function readForm(client: Pick<PoolClient, "query">, userId: string) {
   const profile = await client.query<ProfileRow>(
-    `SELECT profile_id, qualification, study_year, languages, syllabus_subjects, form_progress
+    `SELECT profile_id, target_role, qualification, study_year, languages, syllabus_subjects, form_progress
      FROM student_profile WHERE user_id = $1`,
     [userId],
   );
@@ -128,17 +169,12 @@ async function readForm(client: Pick<PoolClient, "query">, userId: string) {
      WHERE s.student_id = $1 AND s.declared_level IS NOT NULL ORDER BY k.skill_key`,
     [userId],
   );
-  const role = await client.query<{ role_name: string }>(
-    `SELECT r.role_name FROM learning_path lp JOIN roles r USING (role_id)
-     WHERE lp.student_id = $1 ORDER BY lp.created_at DESC LIMIT 1`,
-    [userId],
-  );
-  const row = profile.rows[0];
+   const row = profile.rows[0];
   return {
     profileId: row.profile_id,
     qualification: row.qualification,
     yearOfStudy: row.study_year,
-    targetRole: role.rows.length > 0 ? roleSlug(role.rows[0].role_name) : null,
+    targetRole: row.target_role === NOT_SURE ? null : roleSlug(row.target_role),
     languagesAndTools: row.languages,
     syllabusSubjects: row.syllabus_subjects,
     skillClaims: skills.rows.map((s) => ({ skillKey: s.skill_key, claimedLevel: s.declared_level })),
@@ -187,7 +223,9 @@ export async function updateForm(userId: string, patch: OnboardingUpdate) {
       );
     }
     if (patch.skillClaims) await saveSkillClaims(client, userId, patch.skillClaims);
-    await saveTargetRole(client, userId, roleName);
+   if (patch.targetRole !== undefined) {
+  await saveTargetRole(client, userId, roleName);
+}
     return (await readForm(client, userId))!;
   });
 }

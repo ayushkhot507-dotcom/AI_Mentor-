@@ -1,0 +1,109 @@
+TASK BRIEF - DEVIPRIYA - QUIZ GENERATE ROUTE
+============================================
+Branch    : devipriya/quiz-generate
+SRS       : FR-A09 (test cases TC-10, TC-11)
+Reviewer  : Nitin (API lead); Shreya (STL) also looks
+Start     : Fri 18 Dec        Draft PR: Sat 19 Dec        Merged by: Tue 29 Dec (Gate 1 is Wed 30)
+Works with: Nitin writes the "no answers reach the browser" test (NFR-14) on Sat 19.
+            Ragavi improves the quiz prompts. You do not need to wait for either.
+
+Why this matters
+  POST /api/v1/quiz/generate answers 501 today, so a new learner gets stuck at the quiz.
+  The code that makes a quiz ALREADY EXISTS: generateQuiz() in
+  apps/api/src/modules/quiz/quiz.service.ts. It calls the AI, checks every question, saves
+  the quiz and its questions in one transaction, and returns the questions without answers.
+  Your job is to connect the route to it safely. Do not rewrite generateQuiz().
+
+>>>>> PASTE EVERYTHING BELOW INTO YOUR AI TOOL
+You are helping me with one task in the AI Mentor monorepo. Read this whole message before
+you change anything.
+
+THE PROJECT
+- apps/api: Express + TypeScript, zod for input, pg for PostgreSQL, tests with vitest and supertest.
+- apps/web: React + Vite. services/ai_service: Python FastAPI. packages/shared: shared types.
+
+RULES (never break these)
+1. Write the failing tests first. Run them and show me they fail. Then write the code.
+2. Change only the files listed under FILES. If another file must change, stop and ask me.
+3. Add no new npm package.
+4. The API talks to the AI service only through generate() in apps/api/src/ai/client.ts.
+5. API errors come only from the helpers in apps/api/src/errors.ts (badRequest, unauthorized,
+   forbidden, unprocessable, unavailable, timeout). Never invent a new error shape.
+6. Never send quiz answers (correct_option, correct_index, explanation) to the browser.
+7. No new table or column.
+8. Keep the change small. Do not refactor, rename or reformat code you were not asked to touch.
+
+GOAL
+Make POST /api/v1/quiz/generate create a quiz by calling the existing generateQuiz() in
+apps/api/src/modules/quiz/quiz.service.ts. Today the route in
+apps/api/src/modules/quiz/quiz.routes.ts calls next(notImplemented(...)) and returns 501.
+
+REQUEST BODY (validate with zod; add the schema to apps/api/src/modules/quiz/quiz.schema.ts)
+  {
+    "skillKey": string, lowercase letters, digits and "_", starts with a letter,
+                1 to 64 characters  (regex ^[a-z][a-z0-9_]{0,63}$)
+    "level":    integer 1, 2 or 3  (the level the learner claims; a learner who claims 0
+                takes no quiz, SRS TC-10 "a skill rated above None")
+    "mode":     optional, "initial" or "retest", default "initial"
+  }
+  Reject any other field (zod .strict()). Lesson checks are NOT made here; they have their
+  own route under /path.
+
+RESPONSE
+  201 with { "success": true, "data": <the QuizDelivery that generateQuiz returns> }
+  QuizDelivery = { quizId, skillKey, mode, level, questionCount, questions: [{ questionId,
+  prompt, options }] }. It must never contain correct_option, correct_index or explanation.
+
+ERRORS
+  - Bad body: use the existing validateBody middleware from apps/api/src/middleware/validate.ts
+    (see how apps/api/src/modules/path/path.routes.ts uses validateBody + res.locals.body).
+  - Unknown skillKey: generateQuiz -> skillIdForKey() throws a plain Error("Unknown skill: ..."),
+    which would become a 500. Make it a 400 with badRequest("Unknown skill"). Do it in the
+    route or in generateQuiz; do NOT change apps/api/src/db/catalog.ts.
+  - AI down / slow / bad answer: already handled inside generate() and generateQuiz()
+    (503, 504, 422). Just pass errors to next().
+  - Keep the existing requireAuth (router-level) and the aiLimit middleware on this route.
+
+FILES you may change
+  apps/api/src/modules/quiz/quiz.routes.ts
+  apps/api/src/modules/quiz/quiz.schema.ts
+  apps/api/src/modules/quiz/quiz.service.ts   (only for the unknown-skill 400, if you do it there)
+  apps/api/src/tests/quiz.generate.test.ts     (new)
+  apps/api/src/tests/quiz.generate.postgres.integration.test.ts   (new)
+
+TESTS TO WRITE FIRST
+  A) apps/api/src/tests/quiz.generate.test.ts - fast unit/route tests with supertest.
+     Mock ../ai/client (generate) and ../db/pool the same way
+     apps/api/src/tests/quiz.submit.test.ts mocks ../db/pool. Cases:
+     1. valid body -> 201, data.questions has 10 items, each with questionId, prompt, options.
+     2. the JSON text of the response contains none of: correct_option, correct_index,
+        explanation (search the whole response body string).
+     3. level 0 -> 400; level 4 -> 400; level "2" (string) -> 400.
+     4. skillKey "DROP TABLE" -> 400; extra field "userEmail" -> 400.
+     5. unknown skillKey -> 400, not 500.
+     6. no Authorization header -> 401.
+     7. generate() rejects with the AI-unavailable error -> 503 with retryable true.
+  B) apps/api/src/tests/quiz.generate.postgres.integration.test.ts - real PostgreSQL, only
+     the AI client mocked (the outer boundary). Copy the setup style of
+     apps/api/src/tests/floor0.postgres.integration.test.ts (it skips unless RUN_PG_TESTS=1).
+     1. a seeded learner generates a quiz for "python" at level 2 -> one quiz_results row
+        and 10 quiz_questions rows exist for that quiz.
+     2. then POST /api/v1/quiz/<quizId>/submit with 6 correct answers -> passed, verified
+        level 2 (this proves generate and the existing submit work together). Build the
+        answers by reading correct_option from quiz_questions in the test database: the
+        questions come back ordered by question_id, not in the order the AI sent them.
+     3. if the mocked AI returns 9 questions -> 422 and NO quiz_results row was written.
+
+DONE WHEN (run these and show me the output)
+  npm run lint
+  npm test --workspace @ai-mentor/api
+  RUN_PG_TESTS=1 npm test --workspace @ai-mentor/api
+  Then show me: git diff main --stat  and  git diff main
+<<<<< END
+
+After the AI is done - you check this yourself
+[ ] Every test above exists and passes on your machine with RUN_PG_TESTS=1.
+[ ] curl check with the stack running (docker compose up -d) and a token from
+    "npm run dev:token": POST /api/v1/quiz/generate returns 10 questions and no answers.
+[ ] The diff touches only the FILES above.
+[ ] PR title: "FR-A09: quiz generate route". PR text says how to run both test files.

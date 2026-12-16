@@ -1,0 +1,112 @@
+MENTOR V2 - SECURITY CHECK AND LOAD TEST (16 Dec 2026)
+======================================================
+Where : one laptop (20 CPU threads, 14 GB RAM), the full Docker Compose stack on branch
+        sanket/mentor-v2, AI provider "mock". Everything was attacked only on this local copy.
+Tools : a Python attack script (33 checks), gitleaks, npm audit, pip-audit, k6 (in Docker).
+
+
+PART 1 - SECURITY: WHAT WAS TRIED, WHAT BROKE, WHAT WAS DONE
+------------------------------------------------------------
+Final run: 31 of 33 checks pass. The 2 that still fail are handed over (H below).
+
+Fixed on this branch (each has a test)
+F1  HIGH    Outlines, lessons and lesson checks never worked against the real AI service.
+            How: opened a lesson on the running stack -> "AI unavailable" every time. The API
+            read the AI reply as { topics } but the service sends { success, data: { topics } },
+            and "correct_index"/"code_examples" instead of "correctOption"/"codeExamples".
+            The unit tests mocked the wrong shape, so they passed.
+            Fix: read data.*, map the two field names at the AI boundary. New contract test
+            apps/api/src/tests/ai.contract.postgres.integration.test.ts (real PostgreSQL, a
+            stand-in AI that replies exactly like the Python service).
+F2  MEDIUM  Postgres, Redis (no password) and the AI service (no login) listened on every
+            network interface, so anyone on the same Wi-Fi could read the database with the
+            default password, use Redis, or burn the AI quota.
+            How: connected to ports 5432, 6379 and 8000 on the laptop's network address.
+            Fix: docker-compose.yml binds them to 127.0.0.1. The API (4000) and web (5173) stay open.
+F3  LOW     A malformed JSON body or a body over 1 MB answered 500 (and logged a stack trace).
+            Fix: 400 VALIDATION_ERROR ("not valid JSON" / "too large"). apps/api/src/middleware/error.ts
+F4  LOW     A non-UUID id in the URL (e.g. /quiz/1;DROP TABLE users--/result) answered 500.
+            Not injectable (all queries are parameterized), but it was a 500.
+            Fix: Postgres error 22P02 -> 400.
+
+Handed over (in the task list and the briefs)
+H1  MEDIUM  Login has no brute-force limit: 40 wrong passwords in a row all got 401.
+            Fix: 10 failures per email / 50 per IP in 15 min -> 429. Owner: Sanjay (Floor 1).
+H2  MEDIUM  Outline / lesson / lesson-check routes accept any skillKey and topic text, so
+            anyone can fill the lessons cache with junk and push odd text into AI prompts.
+            The lesson route also reports every error (even a database error) as "AI
+            unavailable". Fix: only skills on the learner's path; name errors correctly.
+            Owner: Satya (Floor 1).
+H3  HIGH    npm audit: 4 critical, 7 high. Runtime ones: zod (memory exhaustion on huge
+            constrained input; our bodies are capped at 1 MB, which limits it), react-router
+            (open redirect), firebase/@grpc/grpc-js. Build/test only: vitest/tinypool, vite,
+            pixi-live2d-display -> gh-pages. Most fixes are major-version upgrades.
+            Owner: dependency upgrades (Floor 3, Sanjay + Ashtid); bring zod and react-router
+            forward to Floor 2.
+H4  LOW     Lesson-check answer keys and the AI request limiter's fallback live in an
+            in-memory Map inside one API process: lost on restart, wrong with 2+ API
+            processes, and expired lesson-check keys are only removed when read.
+            Fix: keep them in PostgreSQL (or Redis) before running more than one API process.
+H5  LOW     services/ai_service/requirements.txt has no upper version pins, so two builds
+            can install different versions. pip-audit found no known vulnerabilities today.
+
+Checked and holding
+- Tokens: missing, "alg=none", wrong secret, expired, tampered signature -> all 401.
+- One learner cannot read or use another learner's path, outline or lesson check (403).
+- Login says the same thing for a wrong password and an unknown email; duplicate sign-up
+  shows no SQL; weak passwords are refused.
+- SQL text in path ids, query strings and lesson ids -> 4xx, no database text in the reply.
+- 5000-deep nested JSON, control characters, 5000-character tutor question: handled.
+- Unknown route: 404 without a stack trace. No X-Powered-By. Helmet headers present.
+  The server makes its own X-Request-Id and ignores the client's.
+- The AI service refuses personal fields (email) in a request (AI-17).
+- AI limit: request 31 in an hour gets 429.
+- gitleaks: 64 commits, no secrets. .env is ignored by git.
+- CORS is open in development by design; production allows only CORS_ORIGINS.
+
+
+PART 2 - LOAD: HOW MUCH ONE API PROCESS TAKES
+---------------------------------------------
+Each virtual learner loops: dashboard, path, outline (cached), lesson (cached), role
+suggestions, then waits 1 s. That is 5 requests per "action", one action per second: a very
+busy learner. 2000 test learners, each with a path. 429 counts as expected (NFR-05).
+
+  Test     Learners           Requests/s   Errors   p95       p99      Notes
+  load     200, 2 min         819          0.00%    25 ms     44 ms    SRS target met easily
+  stress   500->1000->2000    1005 (cap)   0.00%    2.5 s     2.7 s    throughput flat from ~500
+  spike    0->1500 in 10 s    969          0.00%    2.1 s     2.2 s    no restart, recovered
+  soak     200, 10 min        953          0.00%    21 ms     34 ms    572,510 requests; API memory
+                                                                      flat at ~128 MiB (no leak)
+
+What breaks first, and where
+B1  The API is one Node.js process, so it uses ONE CPU core. It sat at 100-113% CPU from
+    200 learners up, while the machine had 19 more threads idle. Throughput tops out near
+    1000 requests/s; past that, requests queue and wait (p95 2.5 s at 2000 learners).
+    Nothing failed - it only got slower - because the database pool and limits from
+    Floor 0 kept every request bounded.
+    Fix: run one API process per core (Node cluster or several containers behind a load
+    balancer). Stateless already, except H4 above, which must move to the database first.
+B2  The database pool is 10 connections per API process. It was not the limit here (CPU
+    was), but with N API processes PostgreSQL sees 10 x N connections.
+    Fix: PgBouncer in front of PostgreSQL once there are more than ~8 API processes.
+B3  Login uses bcrypt on the same single core, so a burst of logins slows every other
+    request. Fix: B1 spreads it; the H1 throttle caps abuse.
+B4  Real AI is not in this test (mock AI). With Gemini/Groq, the free quota and the
+    3-10 s per call will be the limit long before the API is. Subhranshu's quota plan covers
+    it; outlines and lessons are cached and shared, quizzes are not.
+
+Extrapolation (NOT measured - this laptop cannot generate that load)
+- One process: ~200 busy learners/s. Real learners act every ~10-30 s, so one process
+  holds roughly 2,000-6,000 people online at once.
+- "Hundreds of thousands" of users: with ~5% online at once (say 10,000-15,000), that is
+  3-8 API processes, PgBouncer, and PostgreSQL on its own machine. Past ~50,000 online:
+  read replicas for dashboard/path reads and a CDN for the web app. These numbers are
+  extrapolated from the single-process ceiling above, not tested.
+
+
+HOW TO RE-RUN (local stack only: docker compose up -d --build; never against a shared server)
+  SECRET=$(grep '^JWT_SECRET=' .env | cut -d= -f2-)
+  Security : python3 -I scripts/security/attack.py "$SECRET"
+  Load     : cd scripts/load && python3 -I setup.py "$SECRET" 2000 users.json
+             docker run --rm --network host -v "$PWD:/load" -e SCENARIO=load grafana/k6 run /load/flow.js
+             SCENARIO = load | stress | spike | soak   (users.json is git-ignored: it holds tokens)

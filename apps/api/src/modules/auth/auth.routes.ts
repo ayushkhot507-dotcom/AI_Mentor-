@@ -1,4 +1,4 @@
-﻿import { Router } from "express";
+import { Router } from "express";
 import { requireAuth } from "../../middleware/auth";
 import { validateBody } from "../../middleware/validate";
 import { googleLoginSchema, loginSchema, registerSchema } from "./auth.schema";
@@ -51,4 +51,3 @@ export function createAuthRouter(authService: AuthService = defaultAuthService):
 }
 
 export const authRouter = createAuthRouter();
-

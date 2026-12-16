@@ -1,0 +1,81 @@
+TASK BRIEF - NITIN - ROUTE AUDIT AND ANSWER-LEAK TEST
+=====================================================
+Branch    : nitin/route-audit-nfr14
+SRS       : NFR-14 (quiz answers never reach the browser), Gate 1 "no route returns 501"
+Reviewer  : Shreya (STL)
+Thu 17    : get the project running (00-READ-FIRST.txt), read docs/api-contract.md and
+            SRS sections 6.5 and 6.6
+Fri 18    : PART 1, route audit (a short text report, no code)
+Sat 19    : PART 2, the failing NFR-14 test, then open a draft PR
+From now  : you review API PRs (G3) and web PRs (G5)
+
+PART 1 - ROUTE AUDIT (you do this yourself; an AI tool may help you read code)
+  1. List every route the API really serves:
+       grep -n 'app.use("/api' apps/api/src/app.ts
+       grep -rnoE '[a-zA-Z]+Router\.(get|post|put|patch|delete)\(\s*"[^"]+"' apps/api/src/modules
+     (auth routes are built in apps/api/src/modules/auth/auth.routes.ts; read that file too)
+  2. Put them next to the table in docs/api-contract.md. For each route write one line:
+       METHOD PATH | in contract? | works / 501 / missing | owner group
+  3. Known already: POST /api/v1/quiz/generate (Devipriya is wiring it), and
+     GET /admin/roles, GET /admin/audit, PUT /admin/prompts all return 501.
+     For the three admin routes write a recommendation: build them, or return 404 while the
+     catalog switch is off (apps/api/src/config/flags.ts, the same way disabledFeatureGuard
+     in app.ts hides switched-off features). Phase 1 keeps admin tools hidden (SRS 1.2).
+  4. Save it as docs/route-audit.txt in your branch and post the summary on the board.
+  Done when: every route in code and every route in the contract is on your list once.
+
+PART 2 - NFR-14 TEST
+
+>>>>> PASTE EVERYTHING BELOW INTO YOUR AI TOOL
+You are helping me with one task in the AI Mentor monorepo. Read this whole message before
+you change anything.
+
+THE PROJECT
+- apps/api: Express + TypeScript, zod, pg for PostgreSQL, tests with vitest and supertest.
+- services/ai_service: Python FastAPI; the API calls it only through generate() in
+  apps/api/src/ai/client.ts.
+
+RULES (never break these)
+1. This task is ONLY a test. Do not change any file outside apps/api/src/tests/.
+2. Add no new npm package.
+3. Do not skip, weaken or delete any existing test.
+
+GOAL
+Write apps/api/src/tests/nfr14.answers-never-leak.test.ts: a test that proves quiz answers
+never reach the browser before submit (SRS NFR-14, TC-11).
+
+The answer fields are: correct_option, correct_index, correctIndex, correctOption,
+answerKey, explanation. None of these keys may appear anywhere (at any depth) in the JSON body
+of these responses:
+  - POST /api/v1/quiz/generate                      (quiz for a skill)
+  - GET  /api/v1/path/:pathId/lessons/:lessonId/check  (lesson check questions)
+  - GET  /api/v1/quiz/:quizId/result                (the result after submit: no answer key
+                                                      or explanations either, DT-08)
+
+HOW
+- Mock ../ai/client so generate() returns 10 questions (5 for a lesson check), each with
+  prompt, options (4 strings) and correct_index. Mock ../db/pool like
+  apps/api/src/tests/quiz.submit.test.ts does, OR (better) write it as a real-database
+  test that skips unless RUN_PG_TESTS=1, copying the setup of
+  apps/api/src/tests/floor0.postgres.integration.test.ts.
+- Write one helper findKeys(value, banned) that walks objects and arrays recursively and
+  returns every banned key it finds with its path. Unit-test the helper itself with a
+  nested example, so we know the test can fail.
+- Call POST /api/v1/quiz/generate 10 times (body: {"skillKey":"python","level":2}) and
+  assert findKeys(...) is empty every time.
+- Today POST /quiz/generate returns 501, so that part of the test FAILS. That is expected:
+  mark only that case with it.fails(...) and a comment "remove .fails when
+  devipriya/quiz-generate is merged". Everything else must pass now.
+
+DONE WHEN (run these and show me the output)
+  npm run lint
+  npm test --workspace @ai-mentor/api
+  RUN_PG_TESTS=1 npm test --workspace @ai-mentor/api
+  Then show me: git diff main
+<<<<< END
+
+After the AI is done - you check this yourself
+[ ] Break it on purpose: add "explanation" to one delivered question in a local copy of
+    quiz.service.ts deliver(), run the test, see it fail, then undo your change.
+[ ] The diff touches only apps/api/src/tests/ and docs/route-audit.txt.
+[ ] PR title: "NFR-14: answers never reach the browser + route audit".

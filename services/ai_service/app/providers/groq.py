@@ -12,7 +12,7 @@ class GroqProvider(Provider):
     name = "groq"
     endpoint = "https://api.groq.com/openai/v1/chat/completions"
 
-    def generate(self, prompt: str, task: str) -> dict:
+    def generate(self, prompt: str, task: str, timeout: float) -> dict:
         if not settings.groq_api_key:
             raise ProviderError("GROQ_API_KEY is not configured", retryable=False)
         try:
@@ -24,7 +24,7 @@ class GroqProvider(Provider):
                     "messages": [{"role": "user", "content": prompt}],
                     "response_format": {"type": "json_object"},
                 },
-                timeout=settings.timeout_seconds,
+                timeout=timeout,
             )
             response.raise_for_status()
             text = response.json()["choices"][0]["message"]["content"]

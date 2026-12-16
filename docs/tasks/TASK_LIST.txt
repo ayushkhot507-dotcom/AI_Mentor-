@@ -1,0 +1,395 @@
+AI MENTOR REBUILD - TASK LIST AND WORK SPLIT
+============================================
+
+Last updated : 16 Dec 2026
+Kept by      : Sanket (Captain)
+
+How to use this file
+- Find your name. Do your tasks in order. Change [ ] to [x] when "Done when" is true.
+- Something new? Add it at the bottom under "13. ADDED LATER": date, your name, what changed.
+- Do not delete old lines. Strike them through with [dropped] and say why.
+- "ON HOLD" means the owner is on hold: nobody starts it until they are back or it is re-dealt.
+- "Looks after it" means: you built it, so you review any PR that changes it and fix its bugs.
+
+
+1. WHO IS WHO
+-------------
+Supervisors
+- Arpita ............ TL       - signs off every gate
+- Shreya Jha ........ STL      - reviews G3 and G4 work (quiz, prompts, AI)
+- Sanket ............ Captain  - keeps the task board and review schedule; also G1 lead
+- Manbir Singh ...... Repo owner - merges to main until he leaves, then hands full access to Sanket
+
+Groups (lead first)
+- G1 Foundation ....... Sanket
+                        Error handling, time limits, health checks, CI, Docker
+- G2 Database and data  Sanjay Kumar (main database), Ayush
+                        Tables, migrations, seeds and role data, login, onboarding, roles
+                        Supervisor: Subhranshu
+- G3 API and assessment Nitin (API and backend), Devipriya
+                        Quiz generate/submit/result, re-tests, gaps, path, dashboard API
+                        Supervisor: Shreya (STL)
+- G4 AI and voice ..... Satya (Lakshmi Pennada), Ragavi P, Subhranshu
+                        Python AI service, prompts, outlines, lessons, lesson checks, voice
+- G5 Web .............. Sarmin Hossain, Devipriya (reserve)
+                        React pages, loading/error states, end-to-end tests, final look, avatar
+                        Supervisor: Nitin
+
+On hold - until they reply and are active members again
+- Ashtid D (G1), Omkar Gorad (G2), Amiksha (G2), Vikash Kumar (G4), Manoj Thadaka (G5)
+  Their tasks below say ON HOLD. Anything that could not wait was moved to an active member.
+
+
+2. DATES (GATES)
+----------------
+We build like a building: foundation first, then frame, walls, finishing.
+A floor is done only when its gate checklist passes. A failed gate stops the next floor for everyone.
+
+- Gate 0 - Wed 23 Dec 2026 - Floor 0: Foundation
+- Gate 1 - Wed 30 Dec 2026 - Floor 1: Frame (every page works end to end on mock AI)
+- Gate 2 - Wed 13 Jan 2027 - Floor 2: Walls (real features, real AI, staging)
+- Gate 3 - Wed 20 Jan 2027 - Floor 3: Finishing (security, polish, release)
+
+
+3. WHERE WE ARE (16 Dec 2026)
+-----------------------------
+- Floor 0 is built. Every open PR except #3 is merged together with it on Sanket's
+  branch "sanket/floor-0". It is NOT on GitHub yet.
+- All tests pass: 234 API tests (on a real PostgreSQL), 24 web and shared, 19 AI service.
+- Failure drill on the Docker stack:
+    AI service stopped .... API answers "AI unavailable" (503) in 11 ms; the rest of the site works
+    PostgreSQL stopped .... API answers "database unavailable" (503) in 7 ms; AI tutor still works
+    Redis stopped ......... nothing breaks (no code uses Redis yet)
+    AI service frozen ..... API answers "took too long" (504) at 60 s, never hangs forever
+- Bugs found and fixed:
+    a database restart crashed the API; 8 clicks on "Generate path" made 8 paths;
+    Docker and "npm run migrate" used two different migration trackers;
+    the Gemini key was sent in the URL; a stopped service took 5 s to fail.
+- NOT built yet:
+    POST /quiz/generate still returns 501, so a new learner's flow stops at the quiz.
+    This is the most important Floor 1 task (Devipriya, with Ragavi's prompts).
+    Three /admin routes also return 501 (roles, audit, prompts).
+- Fixed 16 Dec during the security check: outlines, lessons and lesson checks failed against the
+  real AI service (the API read its reply in the wrong shape). They now work end to end on mock AI.
+- Security check and load test done 16 Dec: see docs/reports/mentor-v2-security-and-load.txt.
+- Step-by-step briefs for each person's next task (ready to give to an AI coding tool):
+  docs/tasks/ in the repo, and the "Task Briefs" folder next to this file.
+
+Finished parts and who looks after them now
+  Finished part (PR)                          Looks after it   Moves on to
+  Login, email and Google (#9) ............... Sanjay           Main database
+  Migration runner (#9 + Floor 0) ............ Sanjay           Main database
+  Onboarding form (#13) ...................... Ashtid           (on hold)
+  Role suggestions and selection (#11) ....... Omkar            (on hold)
+  Quiz submit and result (#14) ............... Ragavi           Quiz prompts and AI
+  Outlines, lessons, lesson check, safety (#12) Satya           AI retries (AI-07)
+  Dashboard API (Sanket) ..................... Nitin            API audit
+  AI request limit (Vikash) .................. Vikash           (on hold)
+  Roles page, quiz page, retry text (#15) .... Devipriya        Quiz generate API
+  Outline selector, SETUP.md, CI (#16-#18) ... Manoj            (on hold)
+  Floor 0 foundation (Sanket) ................ Sanket           Push and reviews
+  While their builders are on hold: onboarding form and role suggestions -> Sanjay;
+  AI request limit -> Nitin; outline selector and SETUP.md -> Sarmin; CI -> Sanket.
+
+
+4. NEXT 3 DAYS - Thu 17 to Sat 19 Dec 2026
+------------------------------------------
+New members (Nitin, Ayush, Subhranshu): Thursday is for getting the project running
+(section 10) and reading the team rules (section 8).
+Everyone: on Sat 19 evening write one line on the board - done / stuck / next.
+
+[ ] Arpita (TL)
+      Thu  Welcome Nitin, Ayush and Subhranshu; confirm this split with the team
+      Fri  Go through the Gate 0 checklist against Sanket's branch; list anything missing
+      Sat  Read the board; settle anything marked stuck
+
+[ ] Shreya Jha (STL)
+      Thu  Check your PR #10 after the merge (/path/generate was kept)
+      Fri  Hand the quiz prompts to Ragavi: what you drafted and what is left
+      Sat  Review Devipriya's quiz-generate test and Ragavi's first prompt work
+
+[ ] Sanket (Captain, G1)
+      Thu  [done 16 Dec] Security check on sanket/floor-0
+      Fri  [done 16 Dec] Load test on sanket/floor-0
+      Sat  Push the branch and open ONE PR to main; watch its first CI run with database
+           tests and fix what breaks (moved from Ashtid); update the board
+
+[ ] Manbir (repo owner)
+      Thu  Start the handover in section 9 (admin, secrets, accounts)
+      Sat  Review the Floor 0 PR when it opens; close PR #3 (replaced by later PRs)
+      Merge the Floor 0 PR by Mon 21 so Gate 0 can run on Wed 23
+
+[ ] Ashtid (G1) - ON HOLD until they reply
+          Thu  Check your PR #13 after the merge
+          Fri  Start: one command starts the whole site with mock AI and no keys (moved from Sanjay)
+          Sat  [moved to Sanket] Watch the first CI run with database tests
+
+[ ] Sanjay (G2 lead, main database)
+      Thu  Review the changes to your PR #9 migration tracker (new migration order;
+           it now takes over the old Docker migration history)
+      Fri  Take over migration numbers: anyone who needs a table or column asks you.
+           Put the current list (001 to 012) on the board
+      Sat  Start: CI runs migrate up, down, up on every PR. Run it once by hand on a fresh
+           database with 010 to 012 and sign off (moved from Amiksha; you now own risk R10)
+
+[ ] Ayush (G2, data and databases)
+      Thu  Get the project running; run "npm run seed"; read SRS section 7 (data)
+      Fri  Take over the role seed data from Ragavi. Check all 7 role files in db/seeds/roles
+           (Data Analyst has 7 skills, the others 8: on purpose or a gap?)
+      Sat  The syllabus map has only 5 subjects. Gather the subject lists of 2-3 colleges and
+           add the missing ones (Subhranshu reviews)
+
+[ ] Amiksha (G2) - ON HOLD until they reply
+          Thu  [moved to Sanjay] On a fresh database: migrate up, down, up with 010 to 012
+          Fri  [moved to Sanjay] Sign off (risk R10)
+          Sat  Pair with Sanjay on the CI up-down-up check
+
+[ ] Omkar (G2) - ON HOLD until they reply
+          Thu  Check your PR #11 after the merge (your migration is now 012)
+          Fri  Show Ayush how the syllabus map and the role seed check work
+          Sat  Start: Google sign-in falls back to email login when Google is down
+
+[ ] Subhranshu (G4 AI planning, G2 supervisor)
+      Thu  Get the project running; read SRS section 5 (AI) and section 7 (data)
+      Fri  AI quota plan: Gemini and Groq free limits against 200 users at 30 AI calls
+           an hour each, and how much the lesson cache saves
+      Sat  Second reviewer on Sanjay's migration work
+
+[ ] Nitin (G3 lead, API and backend; supervises web)
+      Thu  Get the project running; read docs/api-contract.md and SRS sections 6.5 and 6.6
+      Fri  Route audit: compare every route with api-contract.md. Known gaps:
+           POST /quiz/generate and three /admin routes return 501
+      Sat  Write the failing test: no quiz answers reach the browser (NFR-14, moved from Ragavi).
+           From now on, review API and web PRs
+
+[ ] Devipriya (G3 API; web reserve)
+      Thu  Check your PR #15 after the merge. Your quiz page is done: you now look after it
+      Fri  Start quiz generate (moved from Sarmin). Test first: 10 questions at the claimed level
+      Sat  Answers stay on the server only; open a draft PR
+
+[ ] Satya (G4: outlines, lessons, lesson checks)
+      Thu  Check your PR #12 after the merge
+      Fri  Delete getOutline, getLesson, startLessonCheck and completeProgress in
+           path/content.service.ts (unused since your PR)
+      Sat  Start AI-07: a failed AI answer is retried with the validation error sent back
+
+[ ] Ragavi (G4: AI integration, tuning, TTS)
+      Thu  Check your PR #14 after the merge (quiz submit is done: you now look after it).
+           Hand the role seed data to Ayush
+      Fri  Take over the quiz prompts from Shreya
+      Sat  Start a golden set: 10 good questions each for 2 skills, and a script that
+           scores a prompt against them (our Phase 1 stand-in for fine-tuning)
+
+[ ] Vikash (G4: voice) - ON HOLD until they reply
+          Thu  Read the voice tasks (Floor 1 skeleton, Floor 3 port)
+          Fri  Start the voice service skeleton with a mock, switched off; Ragavi joins on TTS
+          Sat  Check risk R8: with the switches off, no voice, video or payment route answers
+
+[ ] Manoj (G5) - ON HOLD until they reply
+          Thu  Check your PRs #16, #17, #18 after the merge (#18 was aimed at feat/dashboard)
+          Fri  Start shared web error handling: read "retryable" and "service", show an offline banner
+          Sat  Continue; open a draft PR
+
+[ ] Sarmin (G5: frontend)
+      Thu  Get the web app running; click through every page
+      Fri  Start loading, empty, error-with-retry and success states (moved from Devipriya),
+           quiz page first
+      Sat  Same for the path and lesson pages; open a draft PR
+
+Done by Sat 19: every active member's "check your PR" line ticked, the Floor 0 PR open,
+and quiz generate has a failing test.
+
+Gate 0 checklist (Arpita signs off, Wed 23 Dec)
+[ ] Every open PR is landed or closed
+[ ] Stopping any service never makes a request hang
+[ ] CI runs the database tests
+
+
+5. FLOOR 1 - FRAME - by 30 Dec
+------------------------------
+[ ] Sanket    - Review every PR against the Floor 0 rules
+                Done when: every merged PR uses the shared error codes and time limits
+[ ] Ashtid    - ON HOLD: One command starts the whole site with mock AI and no keys (moved from Sanjay)
+                Done when: "docker compose up" on a clean machine with no keys gives a working site
+[ ] Ashtid    - ON HOLD: Status page that shows each service up or down (uses /health/ready)
+                Done when: stopping a service shows it as down on the page
+[ ] Sanjay    - CI runs migrate up, down, up on every PR
+                Done when: CI fails on a migration that does not undo cleanly
+[ ] Sanjay    - Login throttle (security finding 16 Dec)
+                Done when: the 11th wrong password for one email in 15 minutes gets 429
+[ ] Ayush     - Role seed data and syllabus map complete
+                Done when: every role file passes the seed check and every syllabus subject
+                maps to a skill
+[ ] Omkar     - ON HOLD: Google sign-in falls back to email login when Google is down
+                Done when: with Google mocked as down, email login still works
+[ ] Amiksha   - ON HOLD: Onboarding, roles and role change answer from the database
+                Done when: with Google mocked as down, onboarding still works
+[ ] Subhranshu - AI quota plan for Floor 2
+                Done when: the plan shows 200 users fit the free quota with the lesson cache,
+                or names what to cut
+[ ] Nitin     - No route returns 501: build each one, or hide it while its switch is off
+                Done when: a sweep of every route finds no 501
+[ ] Nitin     - Test that no answers reach the browser (NFR-14) (moved from Ragavi)
+                Done when: 10 generate calls contain no correct_index, answer or explanation
+[ ] Devipriya - Quiz generate: 10 questions at the claimed level, answers kept on the server
+                (moved from Sarmin)
+                Done when: a learner gets 10 questions for the level they claimed
+[ ] Ragavi    - Quiz prompts for Devipriya's generate route (moved from Shreya)
+                Done when: the mock and real prompts give valid 10-question quizzes
+[ ] Satya     - AI retries send the validation error back to the model (AI-07); one shared HTTP client
+                Done when: a mock that always fails gets exactly 4 tries per model, all inside 60 s
+[ ] Satya     - Outline, lesson and check accept only skills on the learner's path; lesson errors
+                are named correctly (security finding 16 Dec)
+                Done when: a skill not on the path gets 400 and makes no AI call
+[ ] Vikash    - ON HOLD: Voice service skeleton with a mock, switched off (Ragavi on TTS)
+                Done when: with voice stopped, lessons show as text
+[ ] Manoj     - ON HOLD: Shared web error handling: reads "retryable" and "service", shows an offline banner
+                Done when: with the AI service stopped, every page still loads and shows the banner
+[ ] Sarmin    - Loading, empty, error-with-retry and success states on every page
+                (moved from Devipriya)
+                Done when: each page shows all four states
+
+Gate 1 checklist
+[ ] A new learner clicks from sign-up through form, quiz, path, lesson and check on mock AI
+[ ] No route returns 501 (not implemented)
+[ ] Every row of the failure map passes its drill
+
+
+6. FLOOR 2 - WALLS - by 13 Jan
+------------------------------
+[ ] Sanket    - k6 load test, 200 users on mock AI
+                Done when: under 1% errors (429 excluded) and no pool errors (NFR-05, NFR-06)
+[ ] Sanjay    - Request limit counted in Redis, falls back to PostgreSQL when Redis is down
+[ ] Ashtid    - ON HOLD: Staging deployment
+[ ] Omkar     - ON HOLD: Changing role keeps the learner's verified levels
+[ ] Amiksha   - ON HOLD: Languages and tools, syllabus checklist, saving after every step
+                Done when (G2): tests for FR-A01 to FR-A08 and FR-B11 to FR-B16 pass
+[ ] Devipriya - Re-tests down to level 0; gaps recomputed after a retake (moved from Ragavi)
+[ ] Nitin     - Percent complete on the dashboard (moved from Sarmin)
+[ ] Nitin     - One-line reason for each step on the path (moved from Shreya)
+                Done when (G3): tests for FR-A09 to FR-A12, FR-B01 to FR-B10, FR-B17 to FR-B20 pass
+[ ] Ragavi    - Real Gemini and Groq through the shared client
+[ ] Satya     - Safety lists, lesson cache
+                Done when: a second open makes 0 AI calls; unsafe lessons are rejected;
+                no personal data in any prompt (AI-17)
+[ ] Vikash    - ON HOLD: Prompt versions
+[x] Vikash    - Lesson-check scoring [done: built by Satya in PR #12]
+[ ] Manoj     - ON HOLD: Playwright test of the whole learner flow
+                Done when: the Playwright flow passes in CI
+[ ] Sarmin    - All pages on the real API (moved from Devipriya)
+- Ayush and Subhranshu get their Floor 2 tasks at Gate 1 (30 Dec).
+
+Gate 2 checklist
+[ ] Every Must requirement has a passing test
+[ ] SRS release criteria 1 to 11 are checked on staging
+
+
+7. FLOOR 3 - FINISHING - by 20 Jan
+----------------------------------
+[ ] Sanket    - Security pass
+                Done when: "npm audit" shows 0 critical and 0 high
+[ ] Sanjay    - Dependency upgrades
+[ ] Ashtid    - ON HOLD: Secret scan clean; audit re-checked after upgrades
+[ ] Omkar     - ON HOLD: Fix G2 bugs found at Gate 2
+[ ] Amiksha   - ON HOLD: README status table matches the code
+                Done when: the README table and the route list agree
+[ ] Devipriya - Fix assessment bugs found at Gate 2 (moved from Ragavi)
+[ ] Nitin     - Fix assessment bugs found at Gate 2 (moved from Sarmin)
+                Done when (G3): no open Gate 2 bugs in quiz, gaps or path
+[ ] Ragavi    - Tune quiz prompts on the real models, scored by the golden set (moved from Shreya)
+[ ] Satya     - Recorded consent for each voice
+[ ] Vikash    - ON HOLD: Port voice from the Sankey001 fork behind the "voice" switch
+                Done when: switch off - no voice route answers; switch on - a lesson plays aloud
+[ ] Manoj     - ON HOLD: UI polish and accessibility
+                Done when: axe finds 0 serious issues; pages work at 360 px wide and by keyboard
+[ ] Sarmin    - Original avatar replaces the one based on a real person (moved from Devipriya)
+                Done when: no real person's likeness is left in the repo
+
+Gate 3 checklist
+[ ] The TL signs off SRS section 11.2 on staging
+[ ] Voice stays off unless the TL approves Phase 2
+
+
+8. TEAM RULES (everyone)
+------------------------
+1. One task, one branch, one PR, on your own fork. Branch name: <your-name>/<task>
+2. Write the test first. The PR says which SRS ID it meets and how to run its test.
+3. Never call another service directly. Use the G1 helper: it adds the time limit and the
+   named, retryable error.
+4. Return only the agreed error codes, always with "retryable" and "service".
+5. Never put a name or email in a prompt or a log. Never send quiz answers before submit.
+6. Need a new table or column? Ask Sanjay (main database) for the next migration number.
+   Every migration must also undo cleanly.
+7. A PR merges only with green CI and one review. Nobody approves their own PR.
+8. Stuck for more than a day? Write it on the board. Your group lead takes it to the TL
+   the same day.
+
+
+9. HANDOVER FROM MANBIR (before he leaves)
+------------------------------------------
+[ ] Sanket gets admin on the repo (or the repo is transferred to him)
+[ ] GitHub Actions secrets moved or re-created
+[ ] Branch protection on main: 1 approval + green CI, applies to admins too
+[ ] Hosting, deploy and API-key accounts handed over (where the Gemini and Groq keys live)
+[ ] Anything only Manbir knows is written down in this file
+
+
+10. HOW TO RUN IT (quick)
+-------------------------
+- Whole site:    docker compose up -d        (needs a .env copied from .env.example)
+- Migrations:    npm run migrate
+- Seeds:         npm run seed
+- All tests:     npm test                    (add RUN_PG_TESTS=1 to include database tests)
+- AI service:    pytest   (inside services/ai_service, Python 3.11)
+- Health:        http://localhost:4000/health/ready  shows which part is down
+
+
+11. OPEN QUESTIONS
+------------------
+[x] Shreya is now STL. Her tasks moved: quiz prompts to Ragavi, path reasons to Nitin;
+    Shreya reviews both. (16 Dec)
+[ ] What else does the STL do? (So far: reviews G3 and G4 work.)
+[ ] Ashtid, Omkar, Amiksha, Vikash and Manoj are on hold. If someone has not replied by
+    Mon 21 Dec, re-deal their Floor 1 tasks so Gate 1 (30 Dec) is not blocked.
+[ ] The three /admin routes: build them, or hide them while the catalog switch is off?
+    (Nitin proposes by Sat 19)
+[ ] Sanket is Captain, the only active G1 member and soon repo owner. Who joins G1?
+
+
+12. DECISIONS MADE
+------------------
+- 16 Dec 2026: Floor 0 uses time limits instead of a circuit breaker. A breaker is added only
+  if the Floor 2 load test finds a service that is slow but still up.
+- 16 Dec 2026: Docker services are reached by ".internal" names (for example ai.internal),
+  so a stopped service fails at once and the name can never reach the internet.
+- 16 Dec 2026: Dithsa Dutta and Aditi Priya left the team. Arpita is TL, Shreya Jha is STL,
+  Sanket is Captain.
+- 16 Dec 2026: Work follows each person's stated preference. Whoever built a finished part
+  looks after it (reviews and fixes it) and moves on to the related next part.
+- 16 Dec 2026: Fine-tuning moves to Phase 2. It needs paid or self-hosted compute, which
+  SRS 1.2 rules out for Phase 1. Phase 1 tunes prompts and checks them against a golden set.
+  Voice (TTS) is built only as a switched-off skeleton until Phase 2.
+- 16 Dec 2026: Ashtid, Omkar, Amiksha, Vikash and Manoj are on hold until they reply and are
+  active again. Gate 0 work they held moved: CI watch -> Sanket, migration check -> Sanjay.
+
+
+13. ADDED LATER
+---------------
+(Add new lines at the bottom. Format:  DD Mon YYYY - Name - what changed)
+
+16 Dec 2026 - Sanket - Nitin, Ayush and Subhranshu joined. Groups re-dealt by preference:
+  Nitin API and backend (supervises web), Devipriya API (web reserve), Sarmin frontend,
+  Sanjay main database, Ragavi AI integration and TTS, Ayush data and databases,
+  Subhranshu AI planning (supervises database), Satya outlines, lessons and lesson checks.
+  Moved: one-command start Sanjay -> Ashtid; quiz generate Sarmin -> Devipriya;
+  NFR-14 test Ragavi -> Nitin; quiz prompts Shreya -> Ragavi; page states Devipriya -> Sarmin;
+  and the matching Floor 2 and Floor 3 lines. Added section 4 "Next 3 days".
+
+16 Dec 2026 - Sanket - Satya confirmed as Lakshmi Pennada. Ashtid, Omkar, Amiksha, Vikash
+  and Manoj on hold until they reply. Moved: first CI run watch Ashtid -> Sanket;
+  migrate up-down-up check and risk R10 Amiksha -> Sanjay. G5 lead is now Sarmin.
+16 Dec 2026 - Sanket - Security check and load test run on the local stack (report in
+  docs/reports/). Fixed on the branch: lesson flow vs AI service reply shape, bad JSON / big
+  body / bad id now 400 not 500, database, Redis and AI service no longer reachable from the
+  network. New tasks: login throttle (Sanjay), input checks on learning routes (Satya).
+  Briefs for every active member added in docs/tasks/. Branch pushed as sanket/mentor-v2.

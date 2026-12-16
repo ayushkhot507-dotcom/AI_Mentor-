@@ -1,0 +1,102 @@
+TASK BRIEF - SANJAY - MAIN DATABASE OWNER
+=========================================
+You built login and the migration tracker (PR #9). They are done, so you look after them,
+and from now on you own the database: migration numbers, migration safety (SRS risk R10),
+and every PR that adds a table or column needs your review.
+
+  Thu 17  Review what changed in your PR #9 code during the merge (below, no AI needed)
+  Fri 18  Post the migration list on the board; you hand out the next number (013, 014, ...)
+  Sat 19  Branch sanjay/ci-migration-round-trip: CI proves every migration undoes cleanly
+  Reviewer for your PR: Subhranshu (database supervisor)
+
+THU 17 - REVIEW THE MERGE CHANGES TO YOUR CODE (do this yourself)
+  git fetch origin && git log --oneline origin/main..origin/sanket/mentor-v2 -- apps/api/src/db
+  git diff origin/main..origin/sanket/mentor-v2 -- apps/api/src/db/migrate.ts apps/api/src/db/baseline.ts
+  What changed and why:
+  - Migrations were renumbered when the PRs were merged: 007_auth_columns, 008_phase1_schema_fixes,
+    009_reviews, 010_workflow, 011_quiz_path_rebuild, 012_backfill_target_role.
+  - baseline.ts: the baseline states now match that order (baseline_007 to baseline_010).
+  - migrate.ts: if it finds the OLD Docker tracker table (schema_migrations with a "filename"
+    column), it renames it to schema_migrations_legacy and baselines from the real schema.
+    Before, Docker and "npm run migrate" used two different trackers and crashed each other.
+  - migrate.ts: the migration runner turns off statement_timeout and lock_timeout while it
+    holds its lock, because the app pool now has a 5 s statement limit.
+  Write your OK or your questions as a comment on the PR "Mentor v2".
+
+FRI 18 - MIGRATION LIST (post on the board)
+  001_identity ... 012_backfill_target_role are taken. Next free number: 013.
+  Rule 6: nobody adds a table or column without asking you for a number first.
+
+SAT 19 - CI ROUND TRIP
+
+>>>>> PASTE EVERYTHING BELOW INTO YOUR AI TOOL
+You are helping me with one task in the AI Mentor monorepo. Read this whole message before
+you change anything.
+
+THE PROJECT
+- apps/api: Express + TypeScript; the migration runner is apps/api/src/db/migrate.ts.
+- db/migrations/*.sql: plain SQL; the part after the line "-- +down" undoes the migration.
+- CI: .github/workflows/ci.yml, job "node", has a postgres:16-alpine service and runs
+  "npm run migrate", "npm run seed", then the tests.
+
+RULES
+1. Change only .github/workflows/ci.yml and scripts/check-migration-round-trip.sh (new).
+2. Add no package. Use only bash, psql/pg_dump from the postgres image, and npm scripts.
+3. Do not change any migration file or migrate.ts.
+
+GOAL
+Add a CI step, BEFORE the existing "npm run migrate" step in job "node", that proves every
+migration can be undone and redone without changing the schema:
+  1. npm run migrate                                   (all up)
+  2. dump the schema:  pg_dump --schema-only --no-owner --no-privileges
+     --exclude-table=schema_migrations "$DATABASE_URL" > /tmp/schema-up.sql
+  3. npm run migrate -- down --steps=<number of files in db/migrations/*.sql>
+  4. check that only the schema_migrations table is left in schema "public"
+  5. npm run migrate                                   (all up again)
+  6. dump the schema again to /tmp/schema-again.sql and diff the two files.
+     Any difference fails the job and prints the diff.
+Put steps 1-6 in scripts/check-migration-round-trip.sh (set -euo pipefail, clear echo lines
+for each step) and call it from ci.yml. pg_dump is not on the GitHub runner: run it with
+  docker run --rm --network host postgres:16-alpine pg_dump ...
+The DATABASE_URL in CI is postgres://ai_mentor:ai_mentor@localhost:5432/ai_mentor.
+After the script, the existing "npm run migrate" step still runs (it will be a no-op).
+
+DONE WHEN (show me the output)
+  Locally, with a throwaway database:
+    docker compose up -d postgres
+    DATABASE_URL=postgres://ai_mentor:ai_mentor@localhost:5432/ai_mentor bash scripts/check-migration-round-trip.sh
+  It prints each step and ends with "round trip OK".
+  Then break it on purpose: delete the line "DROP TABLE IF EXISTS reviews;" in
+  db/migrations/009_reviews.sql, run the script, see it FAIL, and undo the change
+  (git checkout db/migrations/009_reviews.sql). Show me both outputs and git diff main.
+<<<<< END
+
+You check: you saw it pass AND fail locally; the diff touches only ci.yml and the script.
+PR title: "R10: CI checks every migration undoes cleanly".
+Tested on 16 Dec: up, down --steps=12, up again works on a fresh database with today's files.
+
+
+FLOOR 1 (after Sat 19) - LOGIN THROTTLE  (security finding, 16 Dec, severity MEDIUM)
+Branch: sanjay/login-throttle    SRS: NFR security    Reviewer: Nitin
+Found: 40 wrong passwords in a row for one account all got 401; nothing slows an attacker
+down (password guessing / credential stuffing).
+
+>>>>> PASTE EVERYTHING BELOW INTO YOUR AI TOOL
+You are helping me with one task in apps/api of the AI Mentor monorepo (Express + TypeScript,
+vitest + supertest). Read this whole message before you change anything.
+RULES: write the failing tests first; change only apps/api/src/middleware/loginLimit.ts (new),
+apps/api/src/modules/auth/auth.routes.ts and apps/api/src/tests/loginLimit.test.ts (new);
+no new package; errors only from apps/api/src/errors.ts (tooManyRequests).
+GOAL: POST /api/v1/auth/login allows at most 10 FAILED logins per email (lower-cased) in 15
+minutes, and at most 50 failed logins per client IP in 15 minutes. After that it answers 429
+with a Retry-After header, the same way apps/api/src/middleware/rateLimit.ts does, even when
+the password is right. A successful login clears that email's counter. Count only failures
+(status 401). Keep the counters in an in-memory Map like rateLimit.ts, and drop entries older
+than 15 minutes when you touch them so the map cannot grow forever. Add this line above it:
+  // shortcut: in-memory counters reset on restart and are per API process; move to Redis/PG before running more than one API instance.
+The 429 message must not say whether the email exists.
+TESTS: 10 wrong passwords -> 401 each, 11th -> 429 even with the right password; a correct
+login after 3 failures clears the count; 50 failures over 50 different emails from one IP ->
+the 51st gets 429; after 15 minutes (use vi.useFakeTimers) logins work again.
+DONE WHEN: npm run lint && npm test --workspace @ai-mentor/api pass. Show me git diff main.
+<<<<< END

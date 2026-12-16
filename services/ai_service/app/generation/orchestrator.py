@@ -1,3 +1,4 @@
+import time
 from dataclasses import dataclass, field
 
 from ..config import settings
@@ -19,15 +20,24 @@ class _AttemptLog:
     failures: list[str] = field(default_factory=list)
 
 
-def generate(request: GenerationRequest) -> GenerationResult:
-    """Retry 3 times, switch to backup, then show a friendly failure (AI-07 to AI-09)."""
+def generate(request: GenerationRequest, budget_seconds: float | None = None) -> GenerationResult:
+    """Retry 3 times, switch to backup, then show a friendly failure (AI-07 to AI-09).
+
+    Every attempt shares one time budget (NFR-03): the caller's deadline, capped at the
+    service limit, so retries stop once nobody is waiting for the answer.
+    """
     prompt = build_prompt(request)
     log = _AttemptLog()
+    budget = min(budget_seconds or settings.timeout_seconds, settings.timeout_seconds)
+    deadline = time.monotonic() + budget
 
     for provider in (get_primary(), get_backup()):
         for _ in range(settings.max_retries + 1):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise GenerationError("Try again in a moment", log.failures + ["time budget spent"])
             try:
-                raw = provider.generate(prompt, request.task)
+                raw = provider.generate(prompt, request.task, timeout=remaining)
                 data = validate_payload(request.task, raw)
                 check_safety(data)
                 return GenerationResult(

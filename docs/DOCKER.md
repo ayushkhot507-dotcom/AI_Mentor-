@@ -69,9 +69,13 @@ Engineer profile and path. `GET /api/v1/site/stats` and `/api/v1/site/reviews` a
 Compose injects `.env` into every container and then overrides the values that must differ
 inside Docker:
 
-- `DATABASE_URL` → `postgres://ai_mentor:ai_mentor@postgres:5432/ai_mentor`
-- `REDIS_URL` → `redis://redis:6379`
-- `AI_SERVICE_URL` → `http://ai:8000`
+- `DATABASE_URL` → `postgres://ai_mentor:ai_mentor@postgres.internal:5432/ai_mentor`
+- `REDIS_URL` → `redis://redis.internal:6379`
+- `AI_SERVICE_URL` → `http://ai.internal:8000`
+
+Services are reached by their `.internal` aliases, not bare names. When a service is stopped, a
+bare name such as `ai` waits 5 s on Docker's DNS and could resolve to a public host (`.ai` is a
+real top-level domain); an `.internal` name fails at once and never leaves the machine.
 - `FEATURE_FLAGS_PATH` → `/app/config/feature-flags.json`
 - `VITE_API_URL` → `http://localhost:4000/api/v1` (browser-side, host port)
 

@@ -61,8 +61,8 @@ export async function learningResources(db: Pick<Pool, "query">, studentId: stri
   };
 }
 
-export function markTopicDone(db: Pick<Pool, "query">, studentId: string, pathId: string, topic: string) {
-  return completeTopic(studentId, pathId, topic);
+export function markTopicDone(db: Pick<Pool, "query">, studentId: string, pathId: string, topic: string, skillKey?: string) {
+  return completeTopic(studentId, pathId, topic, skillKey);
 }
 
 interface SummaryRow extends QueryResultRow {

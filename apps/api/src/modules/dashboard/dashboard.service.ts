@@ -124,7 +124,12 @@ async function compose(db: Db, studentId: string, current: PathRow | null): Prom
 export async function getDashboard(db: Db, studentId: string): Promise<DashboardView> {
   await assertLearner(db, studentId);
   const { rows } = await db.query<PathRow>(
-    `SELECT ${PATH_COLUMNS} WHERE lp.student_id = $1 ORDER BY lp.created_at DESC, lp.path_id DESC LIMIT 1`,
+   `SELECT ${PATH_COLUMNS}
+   JOIN student_profile sp ON sp.user_id = lp.student_id
+  WHERE lp.student_id = $1
+    AND sp.target_role = r.role_name
+  ORDER BY lp.created_at DESC, lp.path_id DESC
+  LIMIT 1`,
     [studentId],
   );
   return compose(db, studentId, rows[0] ?? null);

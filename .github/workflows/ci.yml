@@ -34,7 +34,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      # Floor 0: the real-database tests run on every push, against a migrated and seeded database.
+      - run: npm run migrate
+      - run: npm run seed
       - run: npm test
+        env:
+          RUN_PG_TESTS: "1"
       - run: npm run build
 
   ai-service:
@@ -50,12 +55,18 @@ jobs:
       - run: pytest
         working-directory: services/ai_service
 
+  
   secret-scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Fetch PR base commit
+        if: github.event_name == 'pull_request'
+        run: git fetch origin "${{ github.event.pull_request.base.sha }}" --no-tags
+
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,91 @@
+TASK BRIEF - RAGAVI - QUIZ PROMPTS AND A GOLDEN SET
+===================================================
+Branch    : ragavi/quiz-prompts-golden-set
+SRS       : FR-A09 (quiz at the claimed level), AI-01 to AI-06 (format), AI-17 (no personal
+            data in prompts), AI-20 and AI-21 (prompt versions), AI-22 (tests use no real quota)
+Reviewer  : Shreya (STL; she drafted the first prompts), Satya
+You built quiz submit (PR #14). It is done, so you look after it. You move to AI work.
+
+  Thu 17  Check PR #14 after the merge. Hand the role seed data to Ayush (show him db/seeds).
+  Fri 18  Shreya hands you the quiz prompts: what she drafted and what is left.
+  Sat 19  Start this brief. Merge by Tue 29 Dec; Gate 1 is Wed 30 Dec.
+
+About fine-tuning: it is Phase 2. It needs paid or self-hosted compute, which SRS 1.2 rules
+out for Phase 1. In Phase 1 we improve the PROMPTS and measure each change against a fixed
+"golden set". That is what this task builds. TTS: you join Vikash's voice skeleton when he
+is back; voice stays switched off in Phase 1.
+
+WHAT EXISTS
+  services/ai_service/app/prompts/registry.py  build_prompt(): one fixed sentence per task,
+      e.g. "quiz": "Return JSON with 10 MCQ questions (prompt, options[4], correct_index)."
+      It does NOT tell the model the skill level means anything.
+  services/ai_service/app/generation/validator.py  checks the JSON shape (10 questions, 4
+      options, one correct_index 0-3).
+  services/ai_service/app/providers/mock.py  fixed answers for tests (AI-22).
+  The API sends: skillKey, level (0-3), topic, promptVersion ("v1"), language.
+
+>>>>> PASTE EVERYTHING BELOW INTO YOUR AI TOOL
+You are helping me with one task in services/ai_service of the AI Mentor monorepo (Python
+3.11, FastAPI, pytest). Read this whole message before you change anything.
+
+RULES (never break these)
+1. Write the failing tests first. Run them and show me they fail. Then write the code.
+2. Change only the files listed under FILES. Add no pip package.
+3. Prompts contain only skill keys, levels and topics. Never a name, email or user id (AI-17).
+4. Keep the "v1" prompt working exactly as today; add "v2" next to it. The API chooses the
+   version with promptVersion; nothing else changes.
+5. Tests must never call a real AI provider. Real calls happen only in the golden-set
+   script, only when I run it by hand with a key.
+
+GOAL 1 - QUIZ PROMPT v2 (in services/ai_service/app/prompts/registry.py)
+For tasks "quiz" and "retest", promptVersion "v2" adds clear rules:
+  - what each level means: 1 = Beginner (definitions, reading simple code),
+    2 = Intermediate (applying it, spotting bugs), 3 = Advanced (design choices, trade-offs,
+    edge cases). Level 0 never gets a quiz.
+  - all questions are about the given skill_key at exactly the given level;
+  - 4 options, exactly one correct, wrong options must be plausible, no "all of the above";
+  - spread the correct answer over positions 0-3 (not always the same index);
+  - the exact JSON shape: {"questions": [{"prompt": str, "options": [4 x str],
+    "correct_index": int}]} and nothing else.
+Unknown versions fall back to "v1".
+
+GOAL 2 - GOLDEN SET
+  services/ai_service/golden/quiz_golden.json: for 2 skills (python and sql), 10 example
+  questions per level 1, 2, 3 that a human (me) checked are correct and at the right level.
+  Same JSON shape as the AI answer, plus "skill_key" and "level" per question.
+  services/ai_service/golden/score_quiz.py: a script that
+    - takes --provider mock|gemini|groq, --prompt-version v1|v2, --skill, --level;
+    - asks the provider for one quiz through app.generation.generate (so validation and
+      safety run exactly as in production);
+    - prints a score: valid JSON (yes/no), 10 questions, correct_index spread (how many
+      different positions), duplicate questions, and how many prompts share at least 3
+      keywords with a golden question of the same level (a rough "right topic" signal);
+    - exits non-zero if the answer is invalid.
+  It reads keys only from the environment (GEMINI_API_KEY, GROQ_API_KEY) and prints no key.
+
+FILES you may change
+  services/ai_service/app/prompts/registry.py
+  services/ai_service/tests/test_prompts.py          (new)
+  services/ai_service/golden/quiz_golden.json        (new; I write the questions)
+  services/ai_service/golden/score_quiz.py           (new)
+  services/ai_service/tests/test_golden_script.py    (new)
+
+TESTS TO WRITE FIRST
+  1. build_prompt for quiz v1 is unchanged (compare with the current text).
+  2. build_prompt for quiz v2 at level 2 contains the level-2 rule and the JSON shape.
+  3. build_prompt never includes a field that is not in GenerationRequest (send extra fields
+     and expect a validation error, as tests/test_orchestrator.py already does).
+  4. unknown promptVersion "v9" builds the v1 prompt.
+  5. score_quiz.py with --provider mock runs, prints a score and exits 0 (uses no network).
+  6. quiz_golden.json loads and every question has 4 options and a correct_index 0-3.
+
+DONE WHEN (show me the output)
+  cd services/ai_service && pytest -q
+  python golden/score_quiz.py --provider mock --prompt-version v2 --skill python --level 2
+  git diff main
+<<<<< END
+
+You check: write the golden questions yourself (or check every AI-written one by hand: a
+wrong "correct" answer in the golden set poisons every later comparison). When keys are
+available, run score_quiz.py for v1 and v2 on gemini and paste both scores in the PR.
+PR title: "FR-A09: quiz prompt v2 and golden set".

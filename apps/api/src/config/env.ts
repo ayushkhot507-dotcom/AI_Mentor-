@@ -15,6 +15,8 @@ export const env = {
     "postgres://ai_mentor:ai_mentor@localhost:5432/ai_mentor",
   redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
   jwtSecret: process.env.JWT_SECRET ?? "dev-only-secret-change-me",
+  /** Comma-separated browser origins allowed by CORS. Empty means any origin outside production. */
+  corsOrigins: (process.env.CORS_ORIGINS ?? "").split(",").map((o) => o.trim()).filter(Boolean),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "30d",
   bcryptRounds:
     Number.isInteger(parsedBcryptRounds) && parsedBcryptRounds >= 4

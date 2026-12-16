@@ -1,0 +1,73 @@
+TASK BRIEF - SARMIN - FOUR STATES ON EVERY PAGE
+===============================================
+Branch    : sarmin/page-states
+SRS       : IF-01 (every screen shows Loading, Empty, Error with retry, and Success)
+Reviewer  : Nitin (supervises web); Devipriya (web reserve) as second reader
+You lead G5 (web) while Manoj is on hold. Merge by Tue 29 Dec; Gate 1 is Wed 30 Dec.
+
+  Thu 17  Get the web app running: docker compose up -d, then open http://localhost:5173.
+          Make a dev account (Register page) and click through every page.
+  Fri 18  Start with the quiz page (below). Sat 19: path and lesson pages; open a draft PR.
+
+WHAT EXISTS
+  apps/web/src/components/AsyncState.tsx does all four states already:
+    <AsyncState loading={...} error={...} empty={...} onRetry={...}> success content </AsyncState>
+  apps/web/src/pages/RolesPage.test.tsx is a working page test (stubs fetch, renders with
+  QueryClientProvider + MemoryRouter). Copy its setup.
+
+STATE OF EACH PAGE ON 16 DEC (count of AsyncState / onRetry / empty= in the file)
+  QuizPage, LessonPage, OnboardingPage ... use AsyncState but have NO empty state
+  ClassroomPage ........................... does not use AsyncState at all
+  Dashboard, Paths, Performance, Practice, Resources, Roles, Settings, Landing ... all four
+  Login, Register, NotFound .............. no data loading; leave them alone
+  Only RolesPage has a test.
+
+>>>>> PASTE EVERYTHING BELOW INTO YOUR AI TOOL
+You are helping me with one task in apps/web of the AI Mentor monorepo (React + Vite,
+TanStack Query, tests with vitest + @testing-library/react in jsdom). Read this whole message
+before you change anything.
+
+RULES (never break these)
+1. Write the failing tests first. Run them and show me they fail. Then change the page.
+2. Change only the files listed under FILES. Add no npm package.
+3. Reuse apps/web/src/components/AsyncState.tsx. Do not make a new loading/error component,
+   and do not change AsyncState itself (Manoj owns the shared error handling).
+4. Do not change any API call, URL, or data shape. Do not restyle or reformat the pages.
+5. Each page test stubs fetch with vi.stubGlobal("fetch", ...) like
+   apps/web/src/pages/RolesPage.test.tsx. No real network.
+
+GOAL
+Every data page shows all four states: Loading, Empty, Error with a "Try again" button that
+refetches, and Success.
+  1. QuizPage.tsx, LessonPage.tsx, OnboardingPage.tsx: add the missing empty state
+     (pass empty={...} with a sensible emptyTitle/emptyText; for the quiz page: a quiz with
+     0 questions; for the lesson page: a lesson with no content; for onboarding: no form
+     options came back).
+  2. ClassroomPage.tsx: wrap the part that loads data in AsyncState with all four states.
+     If ClassroomPage loads no data from the API at all, STOP and tell me instead.
+  3. Add one test file per changed page: QuizPage.test.tsx, LessonPage.test.tsx,
+     OnboardingPage.test.tsx, ClassroomPage.test.tsx, next to the page. Each has 4 tests:
+       - loading: while fetch has not answered, the role="status" spinner text shows;
+       - empty: fetch returns the empty case -> the empty title shows;
+       - error: fetch returns 503 {"success":false,"error":{"code":"SERVICE_UNAVAILABLE",
+         "message":"x","retryable":true,"service":"ai"}} -> role="alert" shows, and clicking
+         "Try again" calls fetch a second time;
+       - success: fetch returns a normal answer -> the main content shows.
+     Pages that read URL params (quiz/:quizId, path/:pathId/lessons/:lessonId) need a
+     MemoryRouter with initialEntries and a matching <Routes><Route path=...>.
+
+FILES you may change
+  apps/web/src/pages/QuizPage.tsx, LessonPage.tsx, OnboardingPage.tsx, ClassroomPage.tsx
+  apps/web/src/pages/QuizPage.test.tsx, LessonPage.test.tsx, OnboardingPage.test.tsx,
+  ClassroomPage.test.tsx   (new)
+
+DONE WHEN (show me the output)
+  npm run lint
+  npm test --workspace @ai-mentor/web
+  git diff main --stat
+<<<<< END
+
+You check: with the stack running, stop the AI service (docker compose stop ai) and open a
+lesson: you must see the error state and a working "Try again" after you start it again
+(docker compose start ai). PR title: "IF-01: four states on quiz, lesson, onboarding,
+classroom pages".

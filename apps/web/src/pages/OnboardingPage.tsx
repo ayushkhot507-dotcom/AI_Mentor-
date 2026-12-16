@@ -1,4 +1,4 @@
-﻿import { useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { Level } from "@ai-mentor/shared";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -244,4 +244,3 @@ export function OnboardingPage() {
     </div>
   );
 }
-

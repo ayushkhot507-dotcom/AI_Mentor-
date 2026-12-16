@@ -17,7 +17,7 @@ import type { Express } from "express";
 const repoRoot = path.resolve(__dirname, "../../../..");
 const adminUrl =
   process.env.DATABASE_URL ?? "postgres://ai_mentor:ai_mentor@localhost:5432/ai_mentor";
-const dbName = `ai_mentor_dash_${randomBytes(5).toString("hex")}`;
+const schemaName = `ai_mentor_dash_${randomBytes(5).toString("hex")}`;
 
 let app: Express | null = null;
 let pool: Pool | null = null;
@@ -109,6 +109,13 @@ async function seed(): Promise<void> {
     [ids.decided, ids.devops],
   )).path_id;
   await pool!.query(
+    `INSERT INTO student_profile (user_id, target_role, qualification, study_year)
+     VALUES
+       ($1, 'DevOps Engineer', 'BTech', 2),
+       ($2, 'not_sure', 'BTech', 2)`,
+    [ids.decided, ids.undecided],
+  );
+  await pool!.query(
     `INSERT INTO topic_outlines (skill_key, verified_level, topics, prompt_version) VALUES
        ('docker', 0, '["Images","Containers","Volumes","Compose"]', 'v1'),
        ('python', 0, '["Syntax","Functions","Modules","Testing"]', 'v0')`,
@@ -128,19 +135,15 @@ const token = (key: string) =>
 beforeAll(async () => {
   if (!(await serverReachable())) return;
   const admin = new Pool({ connectionString: adminUrl, max: 1 });
+
   try {
-    await admin.query(`CREATE DATABASE ${dbName}`);
-  } catch (error) {
-    // A hosted dev database (e.g. Neon) may not let this user create databases.
-    if (process.env.CI || (error as { code?: string }).code !== "42501") throw error;
-    console.warn("[dashboard] This database user cannot CREATE DATABASE, so database tests are skipped.");
-    return;
+    await admin.query(`CREATE SCHEMA "${schemaName}"`);
   } finally {
     await admin.end();
   }
 
   const url = new URL(adminUrl);
-  url.pathname = `/${dbName}`;
+  url.searchParams.set("options", `-c search_path=${schemaName},public`);
   process.env.DATABASE_URL = url.toString();
   process.env.PROMPT_VERSION = "v1";
 
@@ -159,7 +162,7 @@ afterAll(async () => {
   await pool.end();
   process.env.DATABASE_URL = adminUrl;
   const admin = new Pool({ connectionString: adminUrl, max: 1 });
-  await admin.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+  await admin.query(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`);
   await admin.end();
 });
 
@@ -196,6 +199,47 @@ describe("GET /api/v1/learning/dashboard (FR-B17 to FR-B20)", () => {
     fetchSpy.mockRestore();
   });
 
+  itDb("backfills a legacy learner's latest role and preserves the dashboard", async (app) => {
+    // Simulate a learner created before target_role was backfilled.
+    await pool!.query(
+      `INSERT INTO student_profile (user_id, target_role, qualification, study_year)
+       VALUES ($1, 'not_sure', 'BTech', 2)`,
+      [ids.other],
+    );
+
+    // This learner has two historical paths.
+    await pool!.query(
+      `INSERT INTO learning_path (student_id, role_id, created_at)
+       VALUES
+         ($1, $2, now() - interval '2 days'),
+         ($1, $3, now() - interval '1 day')`,
+      [ids.other, ids.devops, ids.cloudRole],
+    );
+
+    const migration = fs.readFileSync(
+      path.join(repoRoot, "db", "migrations", "012_backfill_target_role.sql"),
+      "utf8",
+    ).split(/^--\s*\+down\s*$/m)[0];
+
+    await pool!.query(migration);
+
+    const profile = await one<{ target_role: string }>(
+      "SELECT target_role FROM student_profile WHERE user_id = $1",
+      [ids.other],
+    );
+
+    expect(profile.target_role).toBe("Cloud Engineer");
+
+    const dashboard = await request(app)
+      .get("/api/v1/learning/dashboard")
+      .set("Authorization", token("other"));
+
+    expect(dashboard.status).toBe(200);
+    expect(dashboard.body).toMatchObject({
+      role: "Cloud Engineer",
+      roleId: ids.cloudRole,
+    });
+  });
   itDb("moves next topic when a topic is finished, and leaves percent complete alone", async (app) => {
     await pool!.query(
       "UPDATE topic_progress SET done = true WHERE path_id = $1 AND skill_key = 'docker' AND topic = 'Containers'",
@@ -223,6 +267,7 @@ describe("GET /api/v1/learning/dashboard (FR-B17 to FR-B20)", () => {
     });
   });
 
+
   itDb("gives an undecided learner 'Not sure yet', the ranking link and the Foundation path", async (app) => {
     const response = await request(app).get("/api/v1/learning/dashboard").set("Authorization", token("undecided"));
     expect(response.status).toBe(200);
@@ -242,6 +287,37 @@ describe("GET /api/v1/learning/dashboard (FR-B17 to FR-B20)", () => {
       proven: false,
     });
     expect(response.body.nextTopic).toMatchObject({ skillKey: "python_basics", topic: null });
+  });
+
+  itDb("shows Foundation dashboard after changing a decided learner to not_sure and preserves path history", async (app) => {
+    await pool!.query(
+      "UPDATE student_profile SET target_role = 'not_sure' WHERE user_id = $1",
+      [ids.decided],
+    );
+
+    const dashboard = await request(app)
+      .get("/api/v1/learning/dashboard")
+      .set("Authorization", token("decided"));
+
+    expect(dashboard.status).toBe(200);
+    expect(dashboard.body).toMatchObject({
+      pathId: null,
+      roleId: null,
+      role: "Not sure yet",
+      roleRankingLink: "/roles",
+      percentComplete: null,
+    });
+    expect(dashboard.body.items).toHaveLength(6);
+
+    const history = await request(app)
+      .get("/api/v1/path")
+      .set("Authorization", token("decided"));
+
+    expect(history.status).toBe(200);
+    expect(history.body.paths.map((p: { pathId: string; role: string }) => [p.pathId, p.role])).toEqual([
+      [ids.path, "DevOps Engineer"],
+      [ids.oldPath, "Cloud Engineer"],
+    ]);
   });
 });
 

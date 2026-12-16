@@ -1,148 +1,435 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { apiFetch, ApiClientError } from "../api/client";
+import type { Lesson, TopicOutline } from "@ai-mentor/shared";
+import { apiFetch } from "../api/client";
 import { useDashboard } from "../api/queries";
 import { AsyncState } from "../components/AsyncState";
-import { ArrowRight, Book, Check, Spark } from "../components/Icons";
+import { ArrowRight, Book, Check, Chevron } from "../components/Icons";
 import { TutorCard } from "../components/TutorCard";
+import {
+  CHECK_STEP, LAST_STEP, LESSON_PARTS, answeredCount, clampStep, describeLessonError, isCompleteLesson,
+  isNotImplemented, isValidCheck, lessonProgress, lessonQuery as buildLessonQuery, normalizeOutcome, resultFeedback, toSubmission,
+  type CheckDelivery, type CheckOutcome, type FriendlyError,
+} from "../lib/lesson";
+import { previewCheck, previewLesson, previewScore } from "../lib/lessonPreview";
 
-interface Lesson {
-  lessonId: string; skillKey: string; topic: string; verifiedLevel: number;
-  content: { objectives: string; explanation: string; codeExamples: string; practice: string; summary: string };
-  promptVersion: string;
+interface LoadedLesson { lesson: Lesson; preview: boolean }
+interface LoadedOutline { outline: TopicOutline; preview: boolean }
+
+/** Plain-text lesson content: blank lines split paragraphs; "•", "-" and "1." lines become lists. */
+function LessonText({ text }: { text: string }) {
+  const blocks = text.trim().split(/\n{2,}/);
+  return (
+    <>
+      {blocks.map((block, bi) => {
+        const lines = block.split("\n").filter((line) => line.trim());
+        const bullet = /^\s*[•\-*]\s+/;
+        const numbered = /^\s*\d+[.)]\s+/;
+        const listLines = lines.filter((line) => bullet.test(line) || numbered.test(line));
+        if (listLines.length === 0) return <p key={bi}>{lines.join(" ")}</p>;
+        const lead = lines.filter((line) => !bullet.test(line) && !numbered.test(line));
+        const ordered = listLines.every((line) => numbered.test(line));
+        const items = listLines.map((line, li) => <li key={li}>{line.replace(bullet, "").replace(numbered, "")}</li>);
+        return (
+          <div key={bi}>
+            {lead.length > 0 && <p>{lead.join(" ")}</p>}
+            {ordered ? <ol className="lp-list">{items}</ol> : <ul className="lp-list">{items}</ul>}
+          </div>
+        );
+      })}
+    </>
+  );
 }
-interface CheckDelivery { quizId: string; questions: Array<{ questionId: string; prompt: string; options: string[] }> }
-interface Outcome { score: number; questionCount: number; passed: boolean }
 
-const parts: Array<[keyof Lesson["content"], string]> = [
-  ["objectives", "Learning objectives"], ["explanation", "Explanation"], ["codeExamples", "Code examples"],
-  ["practice", "Practice"], ["summary", "Key takeaways"],
-];
+function ErrorNotice({ error, onRetry, waiting }: { error: FriendlyError; onRetry?: () => void; waiting?: number }) {
+  return (
+    <div className="lp-notice lp-notice--error" role="alert">
+      <div>
+        <strong>{error.message}</strong>
+        {waiting ? <span> Available again in {waiting}s.</span> : null}
+      </div>
+      {error.retryable && onRetry && (
+        <button type="button" className="button button--small button--outline" onClick={onRetry} disabled={!!waiting}>Try again</button>
+      )}
+    </div>
+  );
+}
+
+function safeGet(key: string): string {
+  try { return localStorage.getItem(key) ?? ""; } catch { return ""; }
+}
+function safeSet(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch { /* storage disabled: the note simply isn't kept */ }
+}
+
+/** Counts down from the 429 wait time so the retry button re-enables itself. */
+function useCountdown(seconds: number | undefined): number {
+  const [left, setLeft] = useState(seconds ?? 0);
+  useEffect(() => {
+    setLeft(seconds ?? 0);
+    if (!seconds) return;
+    const timer = window.setInterval(() => setLeft((value) => (value <= 1 ? (window.clearInterval(timer), 0) : value - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [seconds]);
+  return left;
+}
 
 export function LessonPage() {
-  const { pathId, lessonId } = useParams();
-  const [params] = useSearchParams();
+  const { pathId, lessonId = "" } = useParams();
+  // Remount lesson-local state when the learner changes lessons. This prevents
+  // the previous lesson's note/bookmark from being written under the new key.
+  return <LessonPageContent key={String(pathId ?? "") + ":" + lessonId} pathId={pathId} lessonId={lessonId} />;
+}
+
+function LessonPageContent({ pathId, lessonId }: { pathId: string | undefined; lessonId: string }) {
+  const [params, setParams] = useSearchParams();
   const topic = params.get("topic") ?? undefined;
-  const [answers, setAnswers] = useState<Record<string, number>>({});
-  const [errorText, setErrorText] = useState("");
-  const [check, setCheck] = useState<CheckDelivery | null>(null);
-  const [note, setNote] = useState(() => localStorage.getItem(`note:${lessonId}`) ?? "");
-  const [bookmarked, setBookmarked] = useState(() => localStorage.getItem(`bookmark:${lessonId}`) === "1");
+  const client = useQueryClient();
   const dash = useDashboard(pathId);
 
-  const query = `/path/${pathId}/lessons/${encodeURIComponent(lessonId ?? "")}${topic ? `?topic=${encodeURIComponent(topic)}` : ""}`;
-  const lessonQuery = useQuery({ queryKey: ["lesson", pathId, lessonId, topic], queryFn: () => apiFetch<Lesson>(query) });
+  const [step, setStep] = useState(0);
+  const [visited, setVisited] = useState<Set<number>>(() => new Set([0]));
+  // Answers live only in component state. They are never written to localStorage or sessionStorage.
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [check, setCheck] = useState<CheckDelivery | null>(null);
+  const [outcome, setOutcome] = useState<CheckOutcome | null>(null);
+  const [actionError, setActionError] = useState<FriendlyError | null>(null);
+  const [lastAction, setLastAction] = useState<"start" | "submit" | null>(null);
+  const stage = useRef<HTMLElement>(null);
+  // Personal notes and the bookmark flag are the learner's own and stay on this device. Quiz answers never go here.
+  const [note, setNote] = useState(() => safeGet(`note:${lessonId}`));
+  const [bookmarked, setBookmarked] = useState(() => safeGet(`bookmark:${lessonId}`) === "1");
 
-  useEffect(() => { localStorage.setItem(`note:${lessonId}`, note); }, [note, lessonId]);
-  useEffect(() => { localStorage.setItem(`bookmark:${lessonId}`, bookmarked ? "1" : "0"); }, [bookmarked, lessonId]);
+  const skillLevel = dash.data?.skills.find((skill) => skill.skillKey === lessonId)?.verifiedLevel;
+  const outlineQuery = useQuery<LoadedOutline>({
+    queryKey: ["lesson-outline", pathId, lessonId, skillLevel],
+    enabled: !dash.isPending && !!pathId && !!lessonId,
+    retry: false,
+    queryFn: async () => {
+      try {
+        const outline = await apiFetch<TopicOutline>(
+          `/path/${pathId}/items/${encodeURIComponent(lessonId)}/outline${buildLessonQuery(lessonId, undefined, skillLevel)}`,
+        );
+        if (!Array.isArray(outline?.topics) || outline.topics.length < 1) {
+          throw new Error("The lesson outline is empty. Please try again.");
+        }
+        return { outline, preview: false };
+      } catch (cause) {
+        if (isNotImplemented(cause)) {
+          return {
+            outline: {
+              outlineId: `preview-outline-${lessonId}`,
+              skillKey: lessonId,
+              verifiedLevel: (skillLevel ?? 1) as TopicOutline["verifiedLevel"],
+              topics: topic
+                ? [topic, "Core concepts", "Practical examples", "Practice and application"]
+                : ["Introduction", "Core concepts", "Practical examples", "Practice and application"],
+              promptVersion: "preview",
+            },
+            preview: true,
+          };
+        }
+        throw cause;
+      }
+    },
+  });
+  const selectedTopic = outlineQuery.data?.outline.topics.includes(topic ?? "")
+    ? topic
+    : outlineQuery.data?.outline.topics[0];
+  const lessonQuery = useQuery<LoadedLesson>({
+    queryKey: ["lesson", pathId, lessonId, selectedTopic, skillLevel],
+    enabled: !!outlineQuery.data && !!selectedTopic,
+    retry: false,
+    queryFn: async () => {
+      const path = `/path/${pathId}/lessons/${encodeURIComponent(lessonId)}${buildLessonQuery(lessonId, selectedTopic, skillLevel)}`;
+      try {
+        const lesson = await apiFetch<Lesson>(path);
+        if (!isCompleteLesson(lesson?.content)) throw new Error("This lesson is missing one of its five parts.");
+        return { lesson, preview: false };
+      } catch (cause) {
+        if (isNotImplemented(cause)) return { lesson: previewLesson(lessonId, selectedTopic), preview: true };
+        throw cause;
+      }
+    },
+  });
+
+  const loaded = lessonQuery.data;
+  const preview = (loaded?.preview ?? false) || (outlineQuery.data?.preview ?? false);
+  const outlineError = outlineQuery.error ? describeLessonError(outlineQuery.error) : null;
+  const lessonError = lessonQuery.error ? describeLessonError(lessonQuery.error) : null;
+  const lessonWait = useCountdown((outlineError ?? lessonError)?.retryAfterSeconds);
+  const actionWait = useCountdown(actionError?.retryAfterSeconds);
+
+  useEffect(() => { safeSet(`note:${lessonId}`, note); }, [note, lessonId]);
+  useEffect(() => { safeSet(`bookmark:${lessonId}`, bookmarked ? "1" : "0"); }, [bookmarked, lessonId]);
+
+  // A different lesson starts from the beginning with a clean check.
+  useEffect(() => {
+    setStep(0); setVisited(new Set([0])); setAnswers({}); setCheck(null); setOutcome(null); setActionError(null);
+  }, [pathId, lessonId, topic]);
+
+  const goTo = (next: number) => {
+    const target = clampStep(next);
+    setStep(target);
+    setVisited((current) => new Set(current).add(target));
+    setActionError(null);
+    window.requestAnimationFrame(() => stage.current?.focus({ preventScroll: false }));
+  };
 
   const startCheck = useMutation({
-    mutationFn: () => apiFetch<CheckDelivery>(`/path/${pathId}/lessons/${encodeURIComponent(lessonId ?? "")}/check`, {
-      method: "POST", body: JSON.stringify({ topic: lessonQuery.data!.topic }),
-    }),
-    onSuccess: (delivery) => { setCheck(delivery); setAnswers({}); },
-    onError: (cause) => setErrorText(cause instanceof ApiClientError ? cause.message : "We couldn't start the check."),
+    mutationFn: async (): Promise<CheckDelivery> => {
+      if (preview) return previewCheck();
+      const query = buildLessonQuery(lessonId, loaded?.lesson.topic ?? selectedTopic, skillLevel);
+      return apiFetch<CheckDelivery>(`/path/${pathId}/lessons/${encodeURIComponent(lessonId)}/check${query}`);
+    },
+    onSuccess: (delivery) => {
+      if (!isValidCheck(delivery)) {
+        setActionError({ message: "The knowledge check came back incomplete. Try again in a moment", retryable: true });
+        return;
+      }
+      setCheck(delivery); setAnswers({}); setOutcome(null); setActionError(null);
+    },
+    onError: (cause) => { setLastAction("start"); setActionError(describeLessonError(cause, "We couldn't start the knowledge check.")); },
   });
+
   const submitCheck = useMutation({
-    mutationFn: () => apiFetch<Outcome>(`/quiz/${check!.quizId}/submit`, {
-      method: "POST", body: JSON.stringify({ answers: Object.entries(answers).map(([questionId, selectedOption]) => ({ questionId, selectedOption })) }),
-    }),
-    onError: (cause) => setErrorText(cause instanceof ApiClientError ? cause.message : "We couldn't score that."),
+    mutationFn: async (): Promise<CheckOutcome> => {
+      const payload = toSubmission(answers, check!);
+      if (preview) return previewScore(check!.quizId ?? "", payload);
+      // A stored quiz is scored by the quiz route; otherwise the lesson route scores the check.
+      const raw = check!.quizId
+        ? await apiFetch<unknown>(`/quiz/${check!.quizId}/submit`, { method: "POST", body: JSON.stringify({ answers: payload }) })
+        : await apiFetch<unknown>(`/path/${pathId}/lessons/${encodeURIComponent(lessonId)}/check`, {
+            method: "POST", body: JSON.stringify({ topic: loaded?.lesson.topic ?? topic, answers: payload }),
+          });
+      return normalizeOutcome(raw);
+    },
+    onSuccess: (result) => {
+      setOutcome(result); setActionError(null);
+      if (!preview) void client.invalidateQueries({ queryKey: ["dashboard"] });
+      window.requestAnimationFrame(() => stage.current?.focus());
+    },
+    onError: (cause) => { setLastAction("submit"); setActionError(describeLessonError(cause, "We couldn't score your answers.")); },
   });
-  const complete = useMutation({
-    mutationFn: () => apiFetch("/learning/topics/complete", {
-      method: "POST", body: JSON.stringify({ pathId, topic: lessonQuery.data!.topic }),
-    }),
-    onSuccess: () => void dash.refetch(),
-    onError: (cause) => setErrorText(cause instanceof ApiClientError ? cause.message : "Could not mark this topic done."),
-  });
+
+  const retake = () => { setCheck(null); setAnswers({}); setOutcome(null); setActionError(null); startCheck.mutate(); };
+  const retryAction = () => (lastAction === "submit" ? submitCheck.mutate() : startCheck.mutate());
 
   const items = dash.data?.items ?? [];
   const index = items.findIndex((item) => item.skillKey === lessonId);
-  const previous = index > 0 ? items[index - 1] : null;
-  const next = index >= 0 && index < items.length - 1 ? items[index + 1] : null;
+  const currentItem = index >= 0 ? items[index] : null;
+  const previousLesson = index > 0 ? items[index - 1] : null;
+  const nextLesson = index >= 0 && index < items.length - 1 ? items[index + 1] : null;
   const lessonHref = (skillKey: string) => `/path/${pathId}/lessons/${encodeURIComponent(skillKey)}`;
 
-  return (
-    <div className="page lesson-shell">
-      <header className="page-head">
-        <div><p className="eyebrow">Learning environment</p><h1>{lessonQuery.data?.skillKey.replaceAll("_", " ") ?? "Lesson"}</h1><p className="page-lead">Distraction-free study material with your AI tutor beside you.</p></div>
-        <span className="pill pill--accent"><Book size={16} /> {dash.data?.role ?? "Learning path"}</span>
-      </header>
-      {errorText && <p className="form-error" role="alert">{errorText}</p>}
+  const passed = !!outcome?.passed;
+  const percent = lessonProgress(step, passed);
+  const skillTitle = (currentItem?.skillName ?? lessonId.replaceAll("_", " ")) || "Lesson";
+  const feedback = outcome ? resultFeedback(outcome) : null;
+  const answered = check ? answeredCount(answers, check) : 0;
+  const content = loaded?.lesson.content;
 
-      <div className="lesson-grid">
-        <aside className="surface lesson-modules">
-          <p className="surface__label">Course modules</p>
-          <ol className="path-list">
-            {items.map((item) => (
-              <li key={item.skillKey} className={`${item.skillKey === lessonId ? "is-current" : ""} ${item.finished ? "is-finished" : ""}`}>
-                <span className="path-list__number">{item.finished ? <Check size={14} /> : item.position}</span>
-                <Link to={lessonHref(item.skillKey)}>{item.skillName}<small className="muted">{item.topicsDone}/{item.topicsTotal ?? "—"} topics</small></Link>
+  const stepsMeta = useMemo(() => [
+    ...LESSON_PARTS.map((part, i) => ({ id: i, label: part.label })),
+    { id: CHECK_STEP, label: "Knowledge check" },
+  ], []);
+
+  let body: ReactNode = null;
+  if (loaded && content) {
+    if (step < CHECK_STEP) {
+      const part = LESSON_PARTS[step];
+      body = (
+        <div className="lp-part">
+          <p className="lp-kicker">Part {step + 1} of {LESSON_PARTS.length}</p>
+          <h2 id="lp-step-title">{part.label}</h2>
+          {part.key === "codeExamples"
+            ? <pre className="lp-code" tabIndex={0} aria-label="Code examples"><code>{content.codeExamples}</code></pre>
+            : <div className="lp-prose"><LessonText text={content[part.key]} /></div>}
+        </div>
+      );
+    } else if (outcome && feedback) {
+      body = (
+        <div className="lp-part">
+          <p className="lp-kicker">Knowledge check · Result</p>
+          <h2 id="lp-step-title">{feedback.title}</h2>
+          <div className={`lp-result lp-result--${feedback.tone}`} role="status">
+            <div className="lp-score"><strong>{outcome.score}</strong><span>/ {outcome.questionCount}</span></div>
+            <div>
+              <p>{feedback.body}</p>
+              {passed && !preview && <p className="lp-result__note"><Check size={14} /> Progress saved to your path.</p>}
+            </div>
+          </div>
+          <div className="lp-actions">
+            <button type="button" className="button button--outline button--small" onClick={() => goTo(0)}>Back to lesson</button>
+            {!passed && <button type="button" className="button button--small" onClick={retake} disabled={startCheck.isPending}>Retake check</button>}
+            {passed && (nextLesson
+              ? <Link className="button button--small" to={lessonHref(nextLesson.skillKey)}>Next lesson <ArrowRight size={15} /></Link>
+              : <Link className="button button--small" to="/dashboard">Back to dashboard <ArrowRight size={15} /></Link>)}
+          </div>
+        </div>
+      );
+    } else if (!check) {
+      body = (
+        <div className="lp-part">
+          <p className="lp-kicker">Step {CHECK_STEP + 1} of {LAST_STEP + 1}</p>
+          <h2 id="lp-step-title">Knowledge check</h2>
+          <p className="lp-lead">Five multiple-choice questions on this topic. Answer all five to submit; three correct marks the topic complete. You can reread any part first.</p>
+          <div className="lp-actions">
+            <button type="button" className="button button--small" onClick={() => startCheck.mutate()} disabled={startCheck.isPending}>
+              {startCheck.isPending ? "Preparing questions…" : "Start the check"}
+            </button>
+          </div>
+        </div>
+      );
+    } else {
+      body = (
+        <form className="lp-part" onSubmit={(event) => { event.preventDefault(); if (answered === check.questions.length && !submitCheck.isPending) submitCheck.mutate(); }}>
+          <p className="lp-kicker">Knowledge check · {answered} of {check.questions.length} answered</p>
+          <h2 id="lp-step-title">Test what you learned</h2>
+          <ol className="lp-questions">
+            {check.questions.map((question, qi) => (
+              <li key={question.questionId} className="lp-question">
+                <fieldset>
+                  <legend><span className="lp-qnum">{qi + 1}</span>{question.prompt}</legend>
+                  <div className="lp-options">
+                    {question.options.map((option, oi) => (
+                      <label key={oi} className={answers[question.questionId] === oi ? "is-selected" : ""}>
+                        <input type="radio" name={question.questionId} checked={answers[question.questionId] === oi}
+                          onChange={() => setAnswers((current) => ({ ...current, [question.questionId]: oi }))} />
+                        <span className="lp-letter" aria-hidden="true">{String.fromCharCode(65 + oi)}</span>
+                        <span>{option}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
               </li>
             ))}
           </ol>
+          <div className="lp-actions">
+            <button type="submit" className="button button--small" disabled={answered < check.questions.length || submitCheck.isPending}>
+              {submitCheck.isPending ? "Scoring…" : "Submit answers"}
+            </button>
+            {answered < check.questions.length && <span className="lp-hint">{check.questions.length - answered} left to answer</span>}
+          </div>
+        </form>
+      );
+    }
+  }
+
+  const onCheckStep = step === CHECK_STEP;
+  return (
+    <div className="page lp">
+      <nav className="lp-crumbs" aria-label="Breadcrumb">
+        <Link to="/dashboard">Dashboard</Link><Chevron size={14} />
+        <span>{dash.data?.role ?? "Learning path"}</span><Chevron size={14} />
+        <span aria-current="page">{skillTitle}</span>
+      </nav>
+
+      <header className="lp-head">
+        <div>
+          <p className="eyebrow">{loaded ? `${loaded.lesson.topic} · Level ${loaded.lesson.verifiedLevel}` : "Lesson"}</p>
+          <h1>{skillTitle}</h1>
+        </div>
+        <div className="lp-progress" role="group" aria-label="Lesson progress">
+          <div className="lp-progress__row"><span>Lesson progress</span><strong>{percent}%</strong></div>
+          <div className="lp-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label="Lesson progress">
+            <span style={{ width: `${percent}%` }} />
+          </div>
+        </div>
+      </header>
+
+      {preview && (
+        <p className="lp-notice lp-notice--info" role="note">
+          Preview lesson: the lesson service isn't switched on for this account yet. This sample shows the full lesson flow, and your result isn't saved.
+        </p>
+      )}
+
+      <div className="lp-layout">
+        <aside className="lp-outline surface" aria-label="Lesson outline">
+          <p className="surface__label"><Book size={15} /> Lesson outline</p>
+          {outlineQuery.data && (
+            <>
+              <p className="surface__label lp-modules-label">Topics</p>
+              <ol className="lp-modules lp-topic-list">
+                {outlineQuery.data.outline.topics.map((topicName) => (
+                  <li key={topicName} className={topicName === selectedTopic ? "is-current" : ""}>
+                    <button type="button" onClick={() => setParams({ topic: topicName })} aria-current={topicName === selectedTopic ? "page" : undefined}>
+                      <span>{topicName}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          <p className="surface__label lp-modules-label">Lesson parts</p>
+          <ol className="lp-steps">
+            {stepsMeta.map(({ id, label }) => {
+              const done = id < CHECK_STEP ? visited.has(id) && id !== step : passed;
+              return (
+                <li key={id}>
+                  <button type="button" className={`${id === step ? "is-current" : ""} ${done ? "is-done" : ""}`}
+                    aria-current={id === step ? "step" : undefined} disabled={!loaded} onClick={() => goTo(id)}>
+                    <span className="lp-dot" aria-hidden="true">{done ? <Check size={13} /> : id + 1}</span>
+                    <span>{label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          {items.length > 0 && (
+            <>
+              <p className="surface__label lp-modules-label">In this path</p>
+              <ol className="lp-modules">
+                {items.map((item) => (
+                  <li key={item.skillKey} className={`${item.skillKey === lessonId ? "is-current" : ""} ${item.finished ? "is-finished" : ""}`}>
+                    <Link to={lessonHref(item.skillKey)} aria-current={item.skillKey === lessonId ? "page" : undefined}>
+                      <span>{item.skillName}</span>
+                      <small>{item.finished ? "Complete" : `${item.topicsDone}/${item.topicsTotal ?? "–"} topics`}</small>
+                    </Link>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
         </aside>
 
-        <section className="surface lesson-main">
-          <AsyncState loading={lessonQuery.isPending} error={lessonQuery.error} onRetry={() => void lessonQuery.refetch()}>
-            {lessonQuery.data && (
+        <main className="lp-stage surface" ref={stage} tabIndex={-1} aria-labelledby="lp-step-title">
+          <AsyncState loading={outlineQuery.isPending || lessonQuery.isPending} error={outlineError || lessonError ? null : (outlineQuery.error ?? lessonQuery.error)} onRetry={() => void (outlineQuery.error ? outlineQuery.refetch() : lessonQuery.refetch())}>
+            {outlineError && !outlineQuery.data && <ErrorNotice error={outlineError} waiting={lessonWait} onRetry={() => void outlineQuery.refetch()} />}
+            {lessonError && !loaded && <ErrorNotice error={lessonError} waiting={lessonWait} onRetry={() => void lessonQuery.refetch()} />}
+            {loaded && (
               <>
-                <p className="surface__label">{lessonQuery.data.topic} · LEVEL {lessonQuery.data.verifiedLevel}</p>
-                {parts.map(([key, label]) => (
-                  <article className="lesson-block" key={key}>
-                    <h2>{label}</h2>
-                    {key === "codeExamples" ? <pre>{lessonQuery.data.content[key]}</pre> : <p>{lessonQuery.data.content[key]}</p>}
-                  </article>
-                ))}
-
-                <div className="lesson-check">
-                  <div className="surface__head"><div><p className="surface__label">Practice this topic</p><h2>Five-question check</h2></div>
-                    {!check && <button type="button" className="button button--small" disabled={startCheck.isPending} onClick={() => startCheck.mutate()}>START CHECK</button>}
-                  </div>
-                  {check && !submitCheck.data && (
-                    <>
-                      <ol className="question-list question-list--compact">
-                        {check.questions.map((question, i) => (
-                          <li key={question.questionId}><fieldset><legend><span>{i + 1}</span> {question.prompt}</legend>
-                            <div className="option-grid">{question.options.map((option, oi) => (
-                              <label key={oi} className={answers[question.questionId] === oi ? "is-selected" : ""}>
-                                <input type="radio" name={question.questionId} checked={answers[question.questionId] === oi}
-                                  onChange={() => setAnswers((current) => ({ ...current, [question.questionId]: oi }))} />{option}
-                              </label>
-                            ))}</div>
-                          </fieldset></li>
-                        ))}
-                      </ol>
-                      <button type="button" className="button button--small" disabled={Object.keys(answers).length < check.questions.length || submitCheck.isPending} onClick={() => submitCheck.mutate()}>SUBMIT ANSWERS</button>
-                    </>
-                  )}
-                  {submitCheck.data && <p className="form-success">{submitCheck.data.score}/{submitCheck.data.questionCount} correct — {submitCheck.data.passed ? "topic marked done" : "try again when ready"}.</p>}
+                {actionError && <ErrorNotice error={actionError} waiting={actionWait} onRetry={retryAction} />}
+                {body}
+                <div className="lp-nav">
+                  <button type="button" className="button button--quiet button--small" onClick={() => goTo(step - 1)} disabled={step === 0}>
+                    ← Previous
+                  </button>
+                  <span className="lp-nav__count" aria-live="polite">{step + 1} / {LAST_STEP + 1}</span>
+                  {onCheckStep
+                    ? (previousLesson
+                        ? <Link className="button button--quiet button--small" to={lessonHref(previousLesson.skillKey)}>Previous lesson</Link>
+                        : <span />)
+                    : <button type="button" className="button button--small" onClick={() => goTo(step + 1)}>
+                        {step === CHECK_STEP - 1 ? "Go to check" : "Next"} <ArrowRight size={15} />
+                      </button>}
                 </div>
               </>
             )}
           </AsyncState>
-        </section>
+        </main>
 
-        <aside className="class-side">
-          <TutorCard skillKey={lessonId} level={lessonQuery.data?.verifiedLevel} />
-          <section className="surface">
-            <p className="surface__label"><Spark size={15} /> My notes</p>
-            <textarea className="note-box" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Write a note — saved on this device" aria-label="Lesson notes" />
-            <small className="muted">Saved automatically</small>
-          </section>
-          <section className="surface">
-            <p className="surface__label">Bookmark</p>
-            <button type="button" className="button button--small button--quiet" onClick={() => setBookmarked((v) => !v)}>{bookmarked ? "★ Saved to bookmarks" : "☆ Bookmark this lesson"}</button>
+        <aside className="lp-side" aria-label="AI tutor">
+          <TutorCard skillKey={lessonId} level={loaded?.lesson.verifiedLevel} topic={loaded?.lesson.topic} compact />
+          <section className="surface lp-notes">
+            <p className="surface__label">My notes</p>
+            <textarea className="note-box" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Write a note. It stays on this device." aria-label="Lesson notes" />
+            <button type="button" className="button button--small button--quiet" aria-pressed={bookmarked} onClick={() => setBookmarked((v) => !v)}>
+              {bookmarked ? "★ Bookmarked" : "☆ Bookmark this lesson"}
+            </button>
           </section>
         </aside>
-      </div>
-
-      <div className="lesson-footer">
-        {previous ? <Link className="button button--quiet" to={lessonHref(previous.skillKey)}>← PREVIOUS</Link> : <span />}
-        <button type="button" className="button" disabled={complete.isPending || !lessonQuery.data} onClick={() => complete.mutate()}>{complete.isPending ? "SAVING…" : "MARK AS COMPLETED"}</button>
-        {next ? <Link className="button" to={lessonHref(next.skillKey)}>NEXT <ArrowRight size={16} /></Link> : <Link className="button" to="/dashboard">BACK TO DASHBOARD <ArrowRight size={16} /></Link>}
       </div>
     </div>
   );

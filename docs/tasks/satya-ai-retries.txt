@@ -1,0 +1,146 @@
+TASK BRIEF - SATYA - DEAD CODE, THEN AI RETRIES THAT LEARN (AI-07)
+==================================================================
+You built outlines, lessons, lesson checks and their safety checks (PR #12). They are done,
+so you look after them: you review any PR that changes them. These two tasks are next.
+
+  TASK A  Fri 18  Branch satya/remove-dead-content-code   Reviewer: Nitin
+  TASK B  Sat 19 - merge by Tue 29 (Gate 1 Wed 30)  Branch satya/ai-07-retry-feedback   Reviewer: Ragavi, Shreya
+
+One task, one PR: open two PRs.
+
+
+TASK A - DELETE CODE NOBODY CALLS
+
+>>>>> PASTE EVERYTHING BELOW INTO YOUR AI TOOL
+You are helping me with one small task in the AI Mentor monorepo (apps/api is Express +
+TypeScript, tests with vitest). Read this whole message before you change anything.
+
+RULES
+1. Change only apps/api/src/modules/path/content.service.ts.
+2. Delete only what I list, plus imports and types that become unused because of it.
+3. Do not change behaviour anywhere else, add no package, do not reformat other code.
+
+GOAL
+These exported functions in apps/api/src/modules/path/content.service.ts are no longer
+called anywhere (the routes use apps/api/src/modules/learning/content.service.ts instead):
+  getOutline, getLesson, startLessonCheck, completeProgress
+1. Prove it first: for each name run
+     grep -rn "\b<name>\b" apps/ packages/ --include=*.ts --include=*.tsx
+   and show me that the only hit is its own definition. If any other file uses one of them,
+   STOP and tell me; do not delete that one.
+2. Delete those functions. Then delete any interface, type, constant or import in the same
+   file that nothing uses any more (for example OutlineView or LessonView, only if unused).
+   Keep everything that is still used (check levelOf and completeTopic with grep too).
+
+DONE WHEN (run these and show me the output)
+  npm run lint
+  npm test --workspace @ai-mentor/api
+  git diff main --stat     (one file changed, only deletions)
+<<<<< END
+
+You check: the diff is only red (deleted) lines, lint and tests are green.
+PR title: "chore: remove unused path content functions".
+
+
+TASK B - AI-07: A RETRY TELLS THE MODEL WHAT WAS WRONG, AND ONE SHARED HTTP CLIENT
+
+>>>>> PASTE EVERYTHING BELOW INTO YOUR AI TOOL
+You are helping me with one task in the AI Mentor monorepo, in services/ai_service
+(Python 3.11, FastAPI, tests with pytest). Read this whole message before you change anything.
+
+RULES (never break these)
+1. Write the failing tests first. Run them and show me they fail. Then write the code.
+2. Change only the files listed under FILES. If another file must change, stop and ask me.
+3. Add no new pip package. httpx is already installed.
+4. Never put personal data in a prompt. The text you add to a retry prompt is ONLY our own
+   validator's error message, never the model's raw answer.
+5. Keep the existing behaviour: up to settings.max_retries + 1 tries per provider, then the
+   backup provider, all inside one time budget (the "deadline" in orchestrator.generate).
+6. Keep the change small. Do not refactor code you were not asked to touch.
+
+HOW IT WORKS TODAY
+services/ai_service/app/generation/orchestrator.py, generate(): builds one prompt, then for
+each provider (primary, then backup) tries up to max_retries + 1 times. Each try calls
+provider.generate(prompt, task, timeout=remaining), then validate_payload() and
+check_safety(). On any failure it logs the error and tries again WITH THE SAME PROMPT.
+
+GOAL 1 - AI-07
+When a try fails because validate_payload() or check_safety() rejected the answer, the next
+try sends the prompt plus one extra line:
+  "Your previous answer was rejected: <the error message>. Return corrected JSON only."
+Only the latest error is added (the prompt does not grow with every retry). Network or
+provider errors (ProviderError) do not add the line. When switching to the backup provider,
+start again from the clean prompt.
+
+GOAL 2 - ONE SHARED HTTP CLIENT
+services/ai_service/app/providers/gemini.py and groq.py each call httpx.post(...), which opens
+a new connection (and TLS handshake) on every call. Make one module-level httpx.Client in
+services/ai_service/app/providers/base.py, use it in both providers (client.post(...,
+timeout=timeout) keeps the per-call time limit), and close it on app shutdown in
+services/ai_service/app/main.py (FastAPI lifespan or shutdown event, whichever main.py
+already uses). Keep the Gemini key in the x-goog-api-key header, never in the URL.
+
+FILES you may change
+  services/ai_service/app/generation/orchestrator.py
+  services/ai_service/app/providers/base.py
+  services/ai_service/app/providers/gemini.py
+  services/ai_service/app/providers/groq.py
+  services/ai_service/app/main.py
+  services/ai_service/tests/test_orchestrator.py
+  services/ai_service/tests/test_providers_http.py   (new)
+
+TESTS TO WRITE FIRST (in tests/test_orchestrator.py unless said otherwise)
+  1. A fake provider that records every prompt it gets. 1st answer: 9 questions for task
+     "quiz" (invalid). 2nd answer: 10 valid questions. Expect: success; the 2nd prompt
+     contains "Your previous answer was rejected" and "exactly 10 questions"; the 1st does not.
+  2. Three invalid answers in a row: the 3rd prompt contains only the latest error line once.
+  3. A provider that always fails validation: exactly max_retries + 1 tries on the primary,
+     then max_retries + 1 on the backup, and the backup's first prompt has no rejection line.
+  4. A provider that raises ProviderError: the next prompt has no rejection line.
+  5. Everything finishes inside the time budget: with budget_seconds=1 and a provider that
+     sleeps 0.3 s and always fails, generate() raises GenerationError in under 1.5 s.
+  6. tests/test_providers_http.py: both providers use the shared client from base.py
+     (monkeypatch it with a fake object that records calls), the Gemini call has the key in
+     the x-goog-api-key header and NOT in the URL, and the timeout is passed through.
+
+DONE WHEN (run these and show me the output)
+  cd services/ai_service && pytest -q
+  Then show me: git diff main
+<<<<< END
+
+You check: run "pytest -q" yourself; read the new prompt line in the diff; make sure no test
+was deleted. PR title: "AI-07: retries send the validation error back; shared HTTP client".
+
+
+TASK C - FLOOR 1 (after Task B)  (security findings, 16 Dec, severity MEDIUM)
+Branch: satya/learning-input-checks    Reviewer: Nitin
+Note: on 16 Dec the API was fixed to read the AI service's real reply ({ success, data: {...} },
+"correct_index", "code_examples"). Before that, outlines, lessons and lesson checks failed
+against the real service; apps/api/src/tests/ai.contract.postgres.integration.test.ts now
+guards it. Keep that test green.
+Found: (1) GET outline / lesson / lesson check accept ANY skillKey and topic text, e.g.
+skillKey "python'--" made a lesson check. It is not SQL injection (queries are parameterized),
+but anyone can fill the lessons cache with junk rows and feed odd text into AI prompts.
+(2) getTopicLesson() in apps/api/src/modules/learning/content.service.ts wraps everything in
+"catch { throw unavailable(...) }", so a database error or an unsafe lesson (422) is reported
+as "AI unavailable" (503). Failures must be named correctly (Floor 0 rule).
+
+>>>>> PASTE EVERYTHING BELOW INTO YOUR AI TOOL
+You are helping me with one task in apps/api of the AI Mentor monorepo (Express + TypeScript,
+vitest). Read this whole message before you change anything.
+RULES: write the failing tests first; change only apps/api/src/modules/learning/content.service.ts,
+apps/api/src/tests/content.test.ts and apps/api/src/tests/ai.contract.postgres.integration.test.ts;
+no new package; errors only from apps/api/src/errors.ts.
+GOAL 1: in getTopicOutline, getTopicLesson and generateLessonCheckQuestions, after
+assertPathOwner, reject with badRequest("That skill is not on your path") unless skillKey is
+one of the skills on that learner's path (read it from the database with the same db object;
+look at how assertPathOwner queries learning_path). Topic: trim, 1 to 120 characters, no
+control characters, else badRequest.
+GOAL 2: in getTopicLesson, only errors that come from generate() become unavailable(..., "ai").
+Let ApiError from validateLessonContent (422) and database errors pass through unchanged.
+TESTS: skillKey not on the path -> 400 and generate() is never called; topic of 121 chars ->
+400; an unsafe lesson from the AI -> 422 (not 503); a database error while saving -> not
+reported as service "ai".
+DONE WHEN: npm run lint && npm test --workspace @ai-mentor/api && RUN_PG_TESTS=1 npm test
+--workspace @ai-mentor/api pass. Show me git diff main.
+<<<<< END

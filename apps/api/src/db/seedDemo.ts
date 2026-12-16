@@ -1,11 +1,13 @@
 /**
- * Demo data for the landing page: 50 real user rows and 20 real reviews.
- * Idempotent — safe to run repeatedly. Password for every seeded learner is DemoPass123.
+ * Demo data for the landing page: 50 placeholder learners and 20 sample reviews.
+ * These are NOT real customers; never run this against production data.
+ * Idempotent — safe to run repeatedly. Every seeded learner uses DEMO_SEED_PASSWORD
+ * (default DemoPass123, development only).
  */
 import { query } from "./pool";
 import { defaultPasswordHasher } from "../modules/auth/password.service";
 
-const PASSWORD = "DemoPass123";
+const PASSWORD = process.env.DEMO_SEED_PASSWORD ?? "DemoPass123";
 
 const reviews: Array<{ rating: number; title: string; body: string; role: string }> = [
   { rating: 5, title: "Finally, a plan I could follow", body: "I came in guessing at DevOps. The quiz told me exactly where I actually was, and the path gave me a reason for every step. No more random tutorial hopping.", role: "DevOps Engineer" },
@@ -31,6 +33,9 @@ const reviews: Array<{ rating: number; title: string; body: string; role: string
 ];
 
 export async function seedDemo(): Promise<void> {
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_SEED !== "true") {
+    throw new Error("Refusing to seed demo users in production (set ALLOW_DEMO_SEED=true to override)");
+  }
   const passwordHash = await defaultPasswordHasher.hash(PASSWORD);
 
   for (let index = 1; index <= 50; index += 1) {

@@ -1,0 +1,53 @@
+AI MENTOR - TASK BRIEFS: READ THIS FIRST
+=======================================
+
+Each brief in this folder is one task for one person. It is written so you can hand it to an
+AI coding tool (Claude Code, Cursor, Copilot chat, and so on) and get exactly that task done,
+and nothing else.
+
+Who has what (16 Dec 2026)
+  sanjay-migration-checks.txt ............ Sanjay      (G2, main database)
+  ayush-seed-data.txt .................... Ayush       (G2, data)
+  nitin-route-audit-and-leak-test.txt .... Nitin       (G3, API lead)
+  devipriya-quiz-generate.txt ............ Devipriya   (G3, API)
+  satya-ai-retries.txt ................... Satya       (G4, lessons and AI)
+  ragavi-quiz-prompts-golden-set.txt ..... Ragavi      (G4, AI integration)
+  sarmin-page-states.txt ................. Sarmin      (G5, web)
+  subhranshu-ai-quota-plan.txt ........... Subhranshu  (G4 planning, database supervisor)
+  TASK_LIST.txt .......................... everyone's tasks, day by day, and the gate dates
+
+On hold (no brief until they reply): Ashtid, Omkar, Amiksha, Vikash, Manoj.
+
+How to use your brief
+1. Pull the latest main and make your branch, named as the brief says:
+       git checkout main && git pull
+       git checkout -b <your-name>/<task>
+2. Get the project running once by yourself (see "Run it" below), before the AI touches anything.
+3. Copy everything between the lines that start with ">>>>> PASTE" and "<<<<< END"
+   into your AI tool, as one message.
+4. Let it work. Say no if it wants to:
+     - change a file that is not in the brief's FILES list,
+     - add a package,
+     - skip or delete a test,
+     - "clean up" or reformat code around your change.
+5. Run the "Done when" commands YOURSELF and read the output. Green tests you have not run
+   do not count.
+6. Read your whole diff (git diff main) line by line. You must be able to explain every line
+   to your reviewer. If you cannot, ask the AI to explain it, or remove it.
+7. Open the PR to main. The title starts with your SRS ID. Put in the PR text:
+   what you changed, the SRS ID, and the exact command that runs your test.
+
+Run it
+  cp .env.example .env                  (once; never commit .env)
+  npm ci
+  docker compose up -d postgres         (only the database)
+  npm run migrate
+  npm run seed
+  npm run lint
+  npm test                              (fast tests, no database)
+  RUN_PG_TESTS=1 npm test               (also the database tests)
+  cd services/ai_service && python3.11 -m venv .venv && . .venv/bin/activate \
+    && pip install -r requirements.txt && pytest      (AI service tests)
+
+When you are stuck for more than a day, write it on the board. Your group lead takes it to
+the TL the same day.

@@ -198,8 +198,14 @@ export interface ApiErrorBody {
     code: string;
     message: string;
     details: unknown[];
+    /** True when the same request may work if sent again shortly (503 and 504). */
+    retryable: boolean;
+    /** The part that failed, so the page can say what is down and keep the rest working. */
+    service?: FailedService;
   };
 }
+
+export type FailedService = "db" | "ai";
 
 /** Per-learner numbers behind the post-login dashboard cards. */
 export interface LearningSummary {

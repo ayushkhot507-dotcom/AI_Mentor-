@@ -21,3 +21,6 @@ __pycache__/
 .idea/
 .vscode/
 *.log
+
+# Load-test learners carry signed tokens; never commit them.
+scripts/load/users.json

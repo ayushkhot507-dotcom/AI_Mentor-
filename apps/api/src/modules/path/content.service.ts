@@ -6,6 +6,7 @@ import { query } from "../../db/pool";
 import { badRequest, forbidden, notFound, unprocessable } from "../../errors";
 import { parseOutlineTopics } from "../dashboard/dashboard.schema";
 import { generateQuiz } from "../quiz/quiz.service";
+import { resolveSkillKey, upsertTopicDone } from "./topicDone";
 
 interface PathRow extends QueryResultRow { student_id: string }
 interface OutlineRow extends QueryResultRow { outline_id: string; topics: unknown }
@@ -152,16 +153,12 @@ export function startLessonCheck(userId: string, pathId: string, skillKey: strin
 }
 
 /** A passed check marks a topic done only; it never raises a verified level (OD-9). */
-export async function completeTopic(userId: string, pathId: string, topic: string) {
+export async function completeTopic(userId: string, pathId: string, topic: string, skillKey?: string) {
   await assertPathOwner(userId, pathId);
   if (!topic) throw badRequest("A topic is required");
-  const rows = await query<{ progress_id: string }>(
-    `INSERT INTO topic_progress (path_id, topic, done) VALUES ($1, $2, true)
-     ON CONFLICT (path_id, topic) DO UPDATE SET done = true
-     RETURNING progress_id`,
-    [pathId, topic],
-  );
-  return { progressId: rows[0].progress_id, topic, done: true };
+  const skill = skillKey ?? (await resolveSkillKey(pathId, topic));
+  const progressId = await upsertTopicDone(pathId, skill, topic);
+  return { progressId, topic, done: true };
 }
 
 /** The documented route uses an existing topic_progress id (SRS 6.5.1). */

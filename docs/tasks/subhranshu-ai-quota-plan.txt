@@ -1,0 +1,51 @@
+TASK BRIEF - SUBHRANSHU - AI QUOTA PLAN, AND DATABASE REVIEWER
+==============================================================
+Branch    : subhranshu/ai-quota-plan   (a document, docs/ai-quota-plan.txt)
+SRS       : NFR (200 concurrent users, first AI token within 3 s, 30 AI requests an hour per
+            learner), AI-07 to AI-09 (retries and backup model), section 7.4 (lesson cache)
+Reviewer  : Arpita (TL)
+Your two roles: G4 AI planning, and second reviewer on database PRs (Sanjay, Ayush).
+
+  Thu 17  Get the project running (00-READ-FIRST.txt). Read SRS section 5 (AI) and 7 (data).
+  Fri 18  Write the quota plan (below).
+  Sat 19  Review Sanjay's CI migration check (sanjay/ci-migration-round-trip) as second reviewer.
+
+WHY
+Phase 1 uses only FREE AI quota (SRS 1.2). If 200 learners use the site at once, do Gemini's
+and Groq's free limits hold? Floor 2 switches on real AI; this plan says before then whether
+it fits, and what to cut if not.
+
+THE PLAN (docs/ai-quota-plan.txt, plain text, one or two pages)
+  1. Today's free limits, from the official pages, with the date you read them and the link
+     (they change often; never copy numbers from a blog or from an AI tool's memory):
+       Gemini (the model in services/ai_service/app/config.py): requests/minute, requests/day,
+       tokens/minute.   Groq (the backup model in the same file): the same.
+  2. How many AI calls one learner makes in a first session (count from the code, not
+     guesses): 1 quiz (10 questions) + up to 3 re-tests + 1 outline per path item + 1 lesson
+     per topic opened + 1 lesson check per topic + tutor questions. Note which are cached:
+     outlines and lessons are saved and reused (SRS 7.4/7.5), quizzes are not.
+  3. Each failed AI answer can cost up to 4 tries on Gemini and 4 on Groq
+     (services/ai_service/app/generation/orchestrator.py). Use a realistic failure rate
+     (ask Ragavi for the golden-set score when she has it; until then assume 10%).
+  4. The sum for 200 learners in one hour, against the limits in (1). Show the arithmetic.
+  5. If it does not fit, rank the cheapest fixes, for example: pre-generate outlines and
+     lessons for the 7 roles at levels 1-3 once (cache warm-up), lower the per-learner limit
+     (apps/api/src/middleware/aiLimit.ts), queue quiz generation, or ask the TL for paid quota.
+  Done when: Arpita can read it and say "fits" or "does not fit, do X".
+
+If you use an AI tool to help write it, give it this:
+>>>>> PASTE EVERYTHING BELOW INTO YOUR AI TOOL
+Help me write a capacity plan for the AI calls of a learning website. Do not invent any
+provider limit: I will paste the official numbers. Ask me for anything you need.
+Facts: 200 learners at once; each learner may make at most 30 AI requests per hour; every
+AI request may be retried up to 4 times on the main model and 4 times on the backup model;
+outlines and lessons are cached and reused across learners, quizzes are not.
+Per-learner first session: <PASTE YOUR COUNT FROM STEP 2>.
+Free limits: <PASTE THE OFFICIAL NUMBERS AND LINKS FROM STEP 1>.
+Assumed failure rate: 10%.
+Show the arithmetic step by step in plain text, then say whether it fits, and list the
+cheapest changes if it does not.
+<<<<< END
+
+You check: every number has a source (a link or a file and line in the repo).
+PR title: "AI quota plan for Floor 2".
