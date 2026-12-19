@@ -65,8 +65,8 @@ export function validateSeed(input: unknown): RoleSeedFile {
       throw new Error(`Duplicate or missing skill key in role ${seed.role}`);
     }
     if (!/^[a-z][a-z0-9_]*$/.test(skill.skillKey)) {
-  throw new Error(`Invalid skill key format: ${skill.skillKey}`);
-}
+      throw new Error(`Invalid skill key format: ${skill.skillKey}`);
+    }
     keys.add(skill.skillKey);
     if (!isLevel(skill.targetLevel)) throw new Error(`Invalid target level for ${skill.skillKey}`);
     if (![1, 2, 3].includes(skill.importance)) throw new Error(`Invalid importance for ${skill.skillKey}`);
@@ -105,4 +105,67 @@ function assertNoCycles(skills: RoleSkill[]): void {
     done.add(key);
   };
   skills.forEach((s) => visit(s.skillKey));
+}
+
+/** Validate college syllabus subject mappings (FR-A07 / DT-03). */
+export function validateSyllabusMapping(
+  entries: unknown,
+  roles: RoleSeedFile[],
+): void {
+  if (!Array.isArray(entries)) {
+    throw new Error("Syllabus mapping must be an array");
+  }
+
+  const validSkillKeys = new Set<string>();
+  for (const role of roles) {
+    for (const skill of role.skills) {
+      validSkillKeys.add(skill.skillKey);
+    }
+  }
+
+  const seenSubjects = new Set<string>();
+
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw new Error(`Syllabus mapping entry ${i} must be an object`);
+    }
+
+    const { collegeSubject, skillKey, startingLevel } = entry as Record<
+      string,
+      unknown
+    >;
+
+    if (typeof collegeSubject !== "string" || collegeSubject.trim().length === 0) {
+      throw new Error(
+        `Syllabus mapping entry ${i} is missing a non-empty collegeSubject`,
+      );
+    }
+
+    if (typeof skillKey !== "string" || skillKey.trim().length === 0) {
+      throw new Error(
+        `Syllabus mapping entry "${collegeSubject}" is missing a valid skillKey`,
+      );
+    }
+
+    if (startingLevel !== 1) {
+      throw new Error(
+        `Syllabus mapping entry "${collegeSubject}" must have startingLevel 1`,
+      );
+    }
+
+    if (!validSkillKeys.has(skillKey)) {
+      throw new Error(
+        `Syllabus mapping entry "${collegeSubject}" references unknown skillKey: ${skillKey}`,
+      );
+    }
+
+    const normalizedSubject = collegeSubject.trim().toLowerCase();
+    if (seenSubjects.has(normalizedSubject)) {
+      throw new Error(
+        `Duplicate collegeSubject in syllabus mapping: ${collegeSubject}`,
+      );
+    }
+    seenSubjects.add(normalizedSubject);
+  }
 }

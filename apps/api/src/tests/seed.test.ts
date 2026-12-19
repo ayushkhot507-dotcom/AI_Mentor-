@@ -1,7 +1,12 @@
 
-import { describe, expect, it } from "vitest";
+// import { describe, expect, it } from "vitest";
+// import path from "node:path";
+// import { loadRoleSeeds, validateSeed } from "../db/seed";
+import fs from "node:fs";
 import path from "node:path";
-import { loadRoleSeeds, validateSeed } from "../db/seed";
+import { describe, expect, it } from "vitest";
+import { env } from "../config/env";
+import { loadRoleSeeds, validateSeed, validateSyllabusMapping } from "../db/seed";
 
 const fixturesDir = path.resolve(
   process.cwd(),
@@ -115,5 +120,64 @@ describe("role seed files (DT-02)", () => {
     expect(() =>
       validateSeed({ role: "   ", skills: [] }),
     ).toThrow(/non-empty 'role' string/i);
+  });
+});
+
+// describe block 
+describe("syllabus mapping (FR-A07 / DT-03)", () => {
+  const realRoles = loadRoleSeeds();
+
+  it("validates the real db/seeds/syllabus_mapping.json against loadRoleSeeds()", () => {
+    const filePath = path.join(env.repoRoot, "db", "seeds", "syllabus_mapping.json");
+    const entries = JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
+    expect(() => validateSyllabusMapping(entries, realRoles)).not.toThrow();
+  });
+
+  it("rejects non-array input", () => {
+    expect(() => validateSyllabusMapping({ collegeSubject: "DBMS" }, realRoles)).toThrow(/array/i);
+  });
+
+  it("rejects an entry missing collegeSubject, skillKey, or startingLevel", () => {
+    expect(() =>
+      validateSyllabusMapping([{ collegeSubject: "  ", skillKey: "sql", startingLevel: 1 }], realRoles),
+    ).toThrow(/collegeSubject/i);
+
+    expect(() =>
+      validateSyllabusMapping([{ collegeSubject: "DBMS", skillKey: "", startingLevel: 1 }], realRoles),
+    ).toThrow(/skillKey/i);
+
+    expect(() =>
+      validateSyllabusMapping([{ collegeSubject: "DBMS", skillKey: "sql" }], realRoles),
+    ).toThrow(/startingLevel/i);
+  });
+
+  it("rejects startingLevel other than 1", () => {
+    expect(() =>
+      validateSyllabusMapping(
+        [{ collegeSubject: "DBMS", skillKey: "sql", startingLevel: 2 }],
+        realRoles,
+      ),
+    ).toThrow(/startingLevel/i);
+  });
+
+  it("rejects an unknown skillKey not present in any role", () => {
+    expect(() =>
+      validateSyllabusMapping(
+        [{ collegeSubject: "Software Engineering", skillKey: "software_development", startingLevel: 1 }],
+        realRoles,
+      ),
+    ).toThrow(/unknown skillKey/i);
+  });
+
+  it("rejects duplicate collegeSubject (trimmed, case-insensitive)", () => {
+    expect(() =>
+      validateSyllabusMapping(
+        [
+          { collegeSubject: "Operating Systems", skillKey: "linux", startingLevel: 1 },
+          { collegeSubject: "  operating systems  ", skillKey: "linux", startingLevel: 1 },
+        ],
+        realRoles,
+      ),
+    ).toThrow(/duplicate collegeSubject/i);
   });
 });

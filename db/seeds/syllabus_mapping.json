@@ -1,7 +1,25 @@
+
 [
   { "collegeSubject": "Computer Networks", "skillKey": "networking", "startingLevel": 1 },
   { "collegeSubject": "Operating Systems", "skillKey": "linux", "startingLevel": 1 },
   { "collegeSubject": "Database Management Systems", "skillKey": "sql", "startingLevel": 1 },
   { "collegeSubject": "Programming", "skillKey": "python", "startingLevel": 1 },
-  { "collegeSubject": "Software Engineering", "skillKey": "software_development", "startingLevel": 1 }
+  { "collegeSubject": "Software Engineering", "skillKey": "system_design", "startingLevel": 1 },
+  { "collegeSubject": "Data Structures and Algorithms", "skillKey": "data_structures", "startingLevel": 1 },
+  { "collegeSubject": "Design and Analysis of Algorithms", "skillKey": "data_structures", "startingLevel": 1 },
+  { "collegeSubject": "Web Technologies", "skillKey": "html_css", "startingLevel": 1 },
+  { "collegeSubject": "Full Stack Web Development", "skillKey": "javascript", "startingLevel": 1 },
+  { "collegeSubject": "Frontend Development", "skillKey": "react", "startingLevel": 1 },
+  { "collegeSubject": "Web Services and APIs", "skillKey": "rest_apis", "startingLevel": 1 },
+  { "collegeSubject": "Software Testing and Quality Assurance", "skillKey": "testing", "startingLevel": 1 },
+  { "collegeSubject": "Probability and Statistics", "skillKey": "statistics", "startingLevel": 1 },
+  { "collegeSubject": "Data Science and Analytics", "skillKey": "data_analysis", "startingLevel": 1 },
+  { "collegeSubject": "Data Mining and Data Warehousing", "skillKey": "data_modeling", "startingLevel": 1 },
+  { "collegeSubject": "Data Visualization and Analytics", "skillKey": "data_visualization", "startingLevel": 1 },
+  { "collegeSubject": "Machine Learning", "skillKey": "machine_learning", "startingLevel": 1 },
+  { "collegeSubject": "Deep Learning", "skillKey": "deep_learning", "startingLevel": 1 },
+  { "collegeSubject": "Cryptography and Network Security", "skillKey": "cryptography", "startingLevel": 1 },
+  { "collegeSubject": "Information and Cyber Security", "skillKey": "security_fundamentals", "startingLevel": 1 },
+  { "collegeSubject": "Cloud Computing", "skillKey": "docker", "startingLevel": 1 },
+  { "collegeSubject": "DevOps and Continuous Delivery", "skillKey": "ci_cd", "startingLevel": 1 }
 ]
