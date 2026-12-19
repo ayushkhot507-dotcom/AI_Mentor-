@@ -5,6 +5,7 @@
     { "skill_key": "python", "target_level": 2, "importance": 3, "stage": 1, "prerequisites": [] },
     { "skill_key": "statistics", "target_level": 2, "importance": 3, "stage": 1, "prerequisites": [] },
     { "skill_key": "excel", "target_level": 2, "importance": 2, "stage": 1, "prerequisites": [] },
+    { "skill_key": "data_cleaning", "target_level": 2, "importance": 3, "stage": 2, "prerequisites": ["python", "sql"] },
     { "skill_key": "data_modeling", "target_level": 1, "importance": 1, "stage": 2, "prerequisites": ["sql"] },
     { "skill_key": "data_visualization", "target_level": 2, "importance": 2, "stage": 2, "prerequisites": ["python"] },
     { "skill_key": "dashboards", "target_level": 2, "importance": 2, "stage": 3, "prerequisites": ["sql", "data_visualization"] }
