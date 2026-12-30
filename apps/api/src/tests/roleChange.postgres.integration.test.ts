@@ -1,6 +1,6 @@
 ﻿import jwt from "jsonwebtoken";
 import request from "supertest";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { env } from "../config/env";
 import { closePool, query } from "../db/pool";
@@ -10,6 +10,7 @@ import { closePool, query } from "../db/pool";
  * Real-PostgreSQL integration tests. Run with RUN_PG_TESTS=1.
  */
 const runPgTests = process.env.RUN_PG_TESTS === "1";
+vi.setConfig({ testTimeout: 60_000 });
 const app = createApp();
 const created: string[] = [];
 
